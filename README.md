@@ -85,7 +85,7 @@ Model Hub can delete models and stop processes, so it only listens on loopback, 
 
 `site/` is the project page: plain HTML, CSS and JavaScript, every asset local (fonts and Lenis vendored with their licences). Deploy it as a static site with `site` as the root folder. Set the repository URL in `site/config.js` first.
 
-- Open `site/index.html?reel` to watch the page play itself as a 66-second showreel (Esc or a click stops it; `?reel&loop` repeats). Record the screen to get a promo video.
+- The hero plays a narrated tour of the real app (`site/media/`). To re-record it: `python3 -I video/demo_seed.py <demo-home>` (a made-up model folder and usage), start the server with `HOME=<demo-home> MH_DATA=<demo-home>/data MH_EXTRA_ROOTS=<demo-home>/projects`, voice `video/script.json` with any TTS into `video/build/` (one WAV per scene plus `durations.json`), then `cd video && npm install && node record.mjs --url http://127.0.0.1:8765 && node mix.mjs`. The capture is deterministic (a virtual clock, one screenshot per 1/60 s), so it never judders.
 - With "reduce motion" switched on in the OS, every section shows complete and still.
 
 ## Development

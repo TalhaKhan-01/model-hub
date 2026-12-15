@@ -44,22 +44,16 @@
       <code><span class="p">$</span> python3 server.py</code>
       <button class="btn btn-primary copy" data-copy="git clone REPO model-hub &amp;&amp; cd model-hub &amp;&amp; python3 server.py">Copy install command</button>
     </div>
-    <p class="hero-links reveal"><a href="?reel" class="textlink">Watch the reel</a><span class="sep" aria-hidden="true"></span><span class="fine">MIT · Python 3.10+ · no dependencies</span></p>
+    <p class="hero-links reveal"><a href="#tour" class="textlink" data-play>Watch the tour</a><span class="sep" aria-hidden="true"></span><span class="fine">MIT · Python 3.10+ · no dependencies</span></p>
   </div>
 
-  <figure class="window reveal" aria-label="The Model Hub dashboard, animated">
+  <figure class="window reveal tour" id="tour">
     <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:8765</span></div>
-    <div class="dash" aria-hidden="true">
-      <div class="dash-gauges">
-        <div class="g"><span class="gl">GPU memory</span><b><span data-num="vram">2.6</span> <small>of 4.0 GB</small></b><div class="gbar"><i data-bar="vram" style="--v:.65"></i></div></div>
-        <div class="g"><span class="gl">GPU use</span><b><span data-num="util">31</span> <small>%</small></b><div class="gbar"><i data-bar="util" style="--v:.31"></i></div></div>
-        <div class="g"><span class="gl">RAM</span><b><span data-num="ram">7.4</span> <small>of 15 GB</small></b><div class="gbar"><i data-bar="ram" style="--v:.49"></i></div></div>
-      </div>
-      <div class="dash-row head"><span>Loaded now</span><span>In GPU</span><span>Unloads in</span></div>
-      <div class="dash-row"><span class="m">qwen2.5-coder:7b</span><span>2.59 GB</span><span data-num="ttl">4:58</span></div>
-      <div class="dash-row head"><span>Recent calls</span><span>Tokens</span><span>Speed</span></div>
-      <ul class="feed" data-feed></ul>
-    </div>
+    <video controls playsinline preload="metadata" poster="media/model-hub-tour-poster.jpg" aria-label="Narrated tour of Model Hub">
+      <source src="media/model-hub-tour.mp4" type="video/mp4">
+      <track kind="captions" src="media/model-hub-tour.vtt" srclang="en" label="English" default>
+    </video>
+    <figcaption>The real app, recorded on a laptop with a 4 GB RTX 3050 and a demo model folder.</figcaption>
   </figure>
 </section>
 
@@ -208,15 +202,8 @@ MH_UID=$(id -u) MH_GID=$(id -g) \
     <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="18" width="6" height="10" rx="1.5"/><rect x="13" y="10" width="6" height="18" rx="1.5"/><rect x="23" y="4" width="6" height="24" rx="1.5"/></svg>
     <p>Model Hub is free and open source under the MIT licence.</p>
   </div>
-  <p class="foot-links"><a data-repo href="#">Source</a><a data-repo-path="/blob/main/SECURITY.md" href="#">Security</a><a data-repo-path="/issues" href="#">Report a problem</a><a href="?reel">Watch the reel</a></p>
+  <p class="foot-links"><a data-repo href="#">Source</a><a data-repo-path="/blob/main/SECURITY.md" href="#">Security</a><a data-repo-path="/issues" href="#">Report a problem</a><a href="#tour" data-play>Watch the tour</a></p>
 </footer>
-
-<div class="reel-ui" aria-hidden="true">
-  <div class="reel-card reel-open"><p class="label">// model hub</p><p class="reel-title">Every model on your machine.<br>In one place.</p></div>
-  <div class="reel-card reel-end"><p class="reel-title">Model Hub</p><p class="reel-sub">Free and open source. Runs on 127.0.0.1.</p><p class="reel-url" data-repo-text>REPO</p></div>
-  <p class="reel-caption" data-reel-caption></p>
-  <div class="reel-progress"><i data-reel-progress></i></div>
-</div>
 
 <script src="config.js"></script>
 <script src="vendor/lenis.min.js"></script>

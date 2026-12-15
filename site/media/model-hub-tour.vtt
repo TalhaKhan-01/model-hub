@@ -1,0 +1,42 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:07.836
+Local AI models pile up, fight over your GPU, and get lost.
+
+2
+00:00:08.533 --> 00:00:16.581
+One page: live GPU, RAM, and what's loaded right now.
+
+3
+00:00:17.283 --> 00:00:26.094
+Every model on disk: Ollama, LM Studio, Hugging Face, your project folders.
+
+4
+00:00:26.800 --> 00:00:33.165
+Configure: your own variant, from a preset.
+
+5
+00:00:33.867 --> 00:00:42.323
+It tells you whether it fits on your GPU, before you create it.
+
+6
+00:00:43.017 --> 00:00:50.941
+Create it, then try it: answer, tokens per second, GPU share.
+
+7
+00:00:51.633 --> 00:00:58.488
+Usage: every call, by app and by model.
+
+8
+00:00:59.183 --> 00:01:06.116
+Auto-manager: loads models on demand, unloads idle ones.
+
+9
+00:01:06.817 --> 00:01:13.802
+Clean-up: duplicates, and models unused for months.
+
+10
+00:01:14.500 --> 00:01:19.162
+Free, open source, runs on your machine. github.com/TalhaKhan-01/model-hub
+
