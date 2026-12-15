@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 TMP = tempfile.mkdtemp(prefix="model-hub-test-")
@@ -383,7 +384,7 @@ class Auto(unittest.TestCase):
         server.ollama = fake
         server.gpu = lambda: ({"vram_total": 6 * 1024}, [])  # 6 GiB, nothing else on the GPU
         server.lms_ps = lambda: []
-        server.auto.update(last_used={}, inflight={}, seen={}, measured={"b:latest": 4 * self.GB}, spill_warned=set())
+        server.auto.update(last_used={}, inflight={}, seen={}, measured={"b:latest": 4 * self.GB}, spill_warned=set(), expires={})
         server.act("/api/settings", {"auto_enabled": True, "auto_ttl_min": 10, "auto_reserve_mib": 512, "auto_pins": []})
 
     def tearDown(self):
@@ -392,6 +393,18 @@ class Auto(unittest.TestCase):
 
     def loaded(self, *names):
         self.ps = [{"name": n, "size": 4 * self.GB, "size_vram": 4 * self.GB, "expires_at": "2026-12-15T12:00:00Z"} for n in names]
+
+    def test_direct_ollama_use_keeps_model_loaded(self):
+        # an app calling Ollama on 11434 never passes the proxy; Ollama's expires_at moving forward still counts as use
+        self.loaded("a:latest")
+        server.auto_tick()
+        server.auto["seen"]["a:latest"] = time.time() - 11 * 60
+        self.ps[0]["expires_at"] = "2026-12-15T12:05:00Z"
+        server.auto_tick()
+        self.assertEqual(self.unloaded, [])
+        server.auto["last_used"]["a:latest"] = time.time() - 11 * 60  # then really idle: unloads
+        server.auto_tick()
+        self.assertEqual(self.unloaded, ["a:latest"])
 
     def test_off_does_nothing(self):
         server.act("/api/settings", {"auto_enabled": False})

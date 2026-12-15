@@ -331,7 +331,7 @@ def guard_check(procs, g=None):
 
 
 # ---------------------------------------------------------------- GPU auto-manager (optional, off by default)
-auto = {"last_used": {}, "inflight": {}, "seen": {}, "measured": {}, "spill_warned": set()}
+auto = {"last_used": {}, "inflight": {}, "seen": {}, "measured": {}, "spill_warned": set(), "expires": {}}
 _auto_lock = threading.Lock()
 
 
@@ -396,9 +396,15 @@ def auto_tick():
     for k in [k for k in auto["seen"] if k not in names]:
         auto["seen"].pop(k)
         auto["spill_warned"].discard(k)
+        auto["expires"].pop(k, None)
     for m in loaded:
         n = m["name"]
         auto["seen"].setdefault(n, now)
+        exp = m.get("expires_at")
+        if exp and auto["expires"].get(n) not in (None, exp):  # Ollama moves it on every call, including ones that skip the proxy
+            with _auto_lock:
+                auto["last_used"][n] = now
+        auto["expires"][n] = exp
         auto["measured"][n] = m.get("size") or auto["measured"].get(n)
         if m.get("size") and m.get("size_vram", 0) < m["size"] * 0.99 and n not in auto["spill_warned"]:
             auto["spill_warned"].add(n)
