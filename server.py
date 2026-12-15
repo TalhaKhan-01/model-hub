@@ -18,11 +18,16 @@ import shlex
 import shutil
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# `python3 -I` leaves the script's folder off sys.path; add only that folder (never the working directory)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tour  # noqa: E402
 
 VERSION = "1.0.0"
 HOME = os.path.expanduser("~")
@@ -56,7 +61,25 @@ SETTINGS_PATH = os.path.join(DATA, "settings.json")
 MAX_BODY = 1 << 20          # dashboard API requests
 MAX_PROXY_BODY = 64 << 20   # proxied model requests (embeddings, images)
 
-DEFAULT_SETTINGS = {"unused_days": 60, "large_gb": 1.0}
+DEFAULT_SETTINGS = {
+    "unused_days": 60, "large_gb": 1.0,
+    "guard_enabled": False,       # GPU guard: off until switched on
+    "guard_names": ["blender"],   # a GPU process whose name contains one of these triggers it
+    "guard_other_mib": 1024,      # ...or any other non-model GPU process using at least this much
+    "guard_free_mib": 512,        # ...or free GPU memory below this while a non-model job (>= 256 MiB) runs
+}
+IGNORE_GPU = ("gnome-remote-desktop", "Xorg", "Xwayland", "gnome-shell", "kwin")
+
+
+def valid_setting(k, v):
+    d = DEFAULT_SETTINGS.get(k)
+    if d is None or type(v) is not type(d):
+        return False
+    if isinstance(v, bool):
+        return True
+    if isinstance(v, list):
+        return len(v) <= 20 and all(isinstance(x, str) and re.match(r"^[\w.\- ]{1,40}$", x) for x in v)
+    return 0 <= v <= 100000
 # GPU processes that belong to the model runtimes themselves (marked in the GPU process list)
 RUNTIME_MARKERS = ("ollama", ".lmstudio", "LM-Studio", "lm-studio", "llmster", "llama-server", "vllm")
 WEIGHT_EXT = {".gguf", ".safetensors", ".onnx", ".pt", ".pth", ".ckpt", ".nemo", ".bin", ".tflite", ".mlmodel"}
@@ -131,7 +154,7 @@ def settings():
     try:
         with open(SETTINGS_PATH) as f:
             saved = json.load(f)
-        s.update({k: v for k, v in saved.items() if k in DEFAULT_SETTINGS and type(v) is type(DEFAULT_SETTINGS[k])})
+        s.update({k: v for k, v in saved.items() if valid_setting(k, v)})
     except (OSError, ValueError, AttributeError):
         pass
     return s
@@ -257,17 +280,69 @@ def ram():
     return {"used": round(m["MemTotal"] - m["MemAvailable"], 2), "total": round(m["MemTotal"], 2)}
 
 
+# ---------------------------------------------------------------- GPU guard (optional, off by default)
+guard = {"active": False, "since": None, "reason": "", "unloaded": [], "pid": None}
+
+
+def guard_check(procs, g=None):
+    """While heavy GPU work runs, keep Ollama and LM Studio models unloaded so it gets the GPU memory."""
+    s = settings()
+    if not s["guard_enabled"]:
+        guard.update(active=False, reason="", pid=None)
+        return
+    free = (g or {}).get("vram_free")  # the driver's figure: total - used overstates it
+    hit = None
+    # hold while the job that triggered it runs: once models are unloaded the memory rule no longer matches
+    held = next((p for p in procs if guard["active"] and p["pid"] == guard["pid"]), None)
+    if held:
+        hit = guard["reason"]
+    for p in [] if held else procs:
+        if p["runtime"] or any(x in p["name"] for x in IGNORE_GPU):
+            continue
+        base = os.path.basename(p["name"]).lower()
+        squeezed = free is not None and free < s["guard_free_mib"] and p["mib"] >= 256
+        if any(n.lower() in base for n in s["guard_names"]) or p["mib"] >= s["guard_other_mib"] or squeezed:
+            hit = f'{os.path.basename(p["name"])} (pid {p["pid"]}, {p["mib"]:.0f} MiB)'
+            guard["pid"] = p["pid"]
+            break
+    if hit:
+        unloaded = unload_all()  # keeps enforcing while the job runs
+        if not guard["active"]:
+            guard.update(active=True, since=time.time(), reason=hit, unloaded=[])
+            event("guard", f"triggered by {hit}")
+        guard["unloaded"] = sorted(set(guard["unloaded"]) | set(unloaded))
+    elif guard["active"]:
+        guard.update(active=False, reason="", pid=None)
+        event("guard", "cleared")
+
+
+def unload_all():
+    out = []
+    try:
+        for m in ollama("/api/ps", timeout=3).get("models", []):
+            ollama("/api/generate", {"model": m["name"], "keep_alive": 0}, timeout=30)
+            out.append("ollama:" + m["name"])
+    except OSError:
+        pass
+    for m in lms_ps():
+        key = m.get("identifier") or m.get("modelKey") or ""
+        if MODEL_NAME.match(key) and run([LMS, "unload", key], 30)[0] == 0:
+            out.append("lmstudio:" + key)
+    return out
+
+
 def sampler():
     last_store = 0
     while True:
         try:
-            g, _ = gpu()
+            g, procs = gpu()
             r = ram()
             if time.time() - last_store >= 30:
                 last_store = time.time()
                 write("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?)", (time.time(), *(
                     (g or {}).get(k) for k in ("util", "vram_used", "vram_total", "temp", "power")), r["used"], r["total"]))
                 write("DELETE FROM samples WHERE ts < ?", (time.time() - 7 * 86400,))
+            guard_check(procs, g)
         except Exception as e:  # the loop must survive anything
             event("error", f"sampler: {e}")
         time.sleep(5)
@@ -661,10 +736,12 @@ def live():
     except OSError:
         loaded, up = [], False
     lr = lms_running()
-    return {"version": VERSION, "gpu": g, "procs": procs, "ram": ram(),
+    return {"version": VERSION, "gpu": g, "procs": procs, "ram": ram(), "guard": guard,
             "ollama": {"up": up, "loaded": loaded, "url": OLLAMA,
                        "controls": [a for a, c in OLLAMA_CMDS.items() if c]},
-            "lmstudio": {"installed": os.path.exists(LMS), "up": lr, "loaded": lms_ps() if lr else []},
+            "lmstudio": {"installed": os.path.exists(LMS), "up": lr, "loaded": lms_ps() if lr else [],
+                         # in a container `lms` would have to launch the desktop app there: start it on the host
+                         "can_start": not os.path.exists("/.dockerenv")},
             "jobs": jobs, "proxy": f"http://127.0.0.1:{PROXY_PORT}", "settings": settings()}
 
 
@@ -733,6 +810,22 @@ def act(path, b):
             raise ValueError("this runtime action is not available")
         event("runtime", f"{name} {action}")
         return {"ok": True}
+    if path == "/api/tour":
+        return {"seen": tour.mark_seen(DATA, b.get("seen") is True)}
+    if path == "/api/guard/reload":
+        done = []
+        for item in list(guard["unloaded"]):
+            src, name = item.split(":", 1)
+            if not MODEL_NAME.match(name):
+                continue
+            if src == "ollama":
+                ollama("/api/generate", {"model": name, "keep_alive": "5m"}, timeout=600)
+            elif os.path.exists(LMS):
+                run([LMS, "load", name], 600)
+            done.append(item)
+        guard["unloaded"] = []
+        event("guard", f"reloaded {done}")
+        return {"reloaded": done}
     if path == "/api/files/trash":
         return {"trashed": trash(b.get("path"))}
     if path == "/api/inventory/scan":
@@ -741,7 +834,7 @@ def act(path, b):
     if path == "/api/settings":
         s = settings()
         for k, v in b.items():
-            if k in DEFAULT_SETTINGS and type(v) is type(DEFAULT_SETTINGS[k]) and 0 <= v <= 100000:
+            if valid_setting(k, v):
                 s[k] = v
         with open(SETTINGS_PATH, "w") as f:
             json.dump(s, f, indent=1)
@@ -798,6 +891,8 @@ class Hub(BaseHTTPRequestHandler):
                 return self.send(200, cleanup_report())
             if u.path == "/api/events":
                 return self.send(200, rows("SELECT * FROM events ORDER BY ts DESC LIMIT 100"))
+            if u.path == "/api/tour":
+                return self.send(200, tour.state(DATA))
             if u.path == "/health":
                 return self.send(200, {"ok": True, "version": VERSION})
             self.send(404, {"error": "not found"})

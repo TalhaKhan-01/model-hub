@@ -24,5 +24,10 @@ services:
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+    security_opt:
+      - no-new-privileges:true
+      # Docker's default AppArmor profile blocks reading or signalling host processes, which Model Hub needs to
+      # name the app behind each proxied call and to stop LM Studio's headless service. With all capabilities
+      # dropped it can still only reach processes of your own user.
+      - apparmor=unconfined
     restart: unless-stopped

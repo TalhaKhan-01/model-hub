@@ -28,6 +28,14 @@ input,select{background:#0b0d11;color:var(--text);border:1px solid var(--line);b
 section{display:none}section.on{display:block}h2{font-size:15px;margin:22px 0 10px}
 svg.chart{width:100%;height:120px;display:block}.banner{padding:10px 14px;border-radius:8px;margin-bottom:14px}
 .banner.warn{background:#3a2f10;border:1px solid var(--warn)}#toast{position:fixed;bottom:16px;right:16px;background:var(--panel);border:1px solid var(--line);padding:10px 14px;border-radius:8px;display:none}
+.switch{position:relative;display:inline-block;width:44px;height:24px;vertical-align:middle}.switch input{opacity:0;width:0;height:0}
+.switch span{position:absolute;inset:0;background:var(--line);border-radius:12px;cursor:pointer;transition:background .2s}
+.switch span:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:var(--text);border-radius:50%;transition:transform .2s}
+.switch input:checked+span{background:var(--ok)}.switch input:checked+span:before{transform:translateX(20px)}.switch input:focus-visible+span{outline:2px solid var(--acc)}
+#tourShade{position:fixed;inset:0;z-index:50;pointer-events:none}#tourHole{position:fixed;border-radius:10px;box-shadow:0 0 0 9999px rgba(5,7,12,.72);outline:2px solid var(--acc);transition:all .25s;z-index:50;pointer-events:none}
+#tourCard{position:fixed;z-index:51;max-width:360px;background:var(--panel);border:1px solid var(--acc);border-radius:12px;padding:16px 18px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#tourCard h4{margin:0 0 6px;font-size:16px}#tourCard p{margin:0 0 12px;color:var(--text);opacity:.9}#tourCard .row{justify-content:space-between;margin:0}
+@media (prefers-reduced-motion:reduce){#tourHole,.switch span,.switch span:before{transition:none}}
 code{background:#0b0d11;padding:1px 5px;border-radius:4px;word-break:break-all}
 header,nav{flex-wrap:wrap}.card{overflow-x:auto;min-width:0}input{max-width:100%}
 @media (max-width:640px){header{gap:8px;padding:10px 12px}#stamp{margin-left:0!important;width:100%}main{padding:12px}.grid{grid-template-columns:1fr 1fr;gap:10px}.big{font-size:20px}}
@@ -38,11 +46,14 @@ header,nav{flex-wrap:wrap}.card{overflow-x:auto;min-width:0}input{max-width:100%
   <h1>Model Hub</h1>
   <nav id="tabs"></nav>
   <span class="sub" id="stamp" style="margin-left:auto"></span>
+  <button class="b" id="tourBtn" onclick="startTour()">Tour</button>
 </header>
 <main>
 <section id="overview">
+  <div id="guardBanner"></div>
   <div class="grid" id="gauges"></div>
   <h2>Loaded right now</h2><div class="card"><table id="loaded"></table></div>
+  <h2>GPU guard</h2><div class="card" id="guardCard"><div class="row" style="margin:0"><label class="switch"><input type="checkbox" id="guardQuick" onchange="setGuard(this.checked)" aria-label="GPU guard on or off"><span></span></label> <b id="guardState">Off</b> <span class="sub" id="guardWhat"></span></div></div>
   <h2>Runtimes</h2><div class="grid" id="runtimes"></div>
   <h2>GPU processes</h2><div class="card"><table id="procs"></table></div>
   <h2>Last 24 hours</h2><div class="grid" id="charts"></div>
@@ -54,11 +65,11 @@ header,nav{flex-wrap:wrap}.card{overflow-x:auto;min-width:0}input{max-width:100%
     <button class="b" onclick="rescan()">Rescan disk</button>
     <span class="sub" id="invstamp"></span>
   </div>
-  <div class="row"><input id="pullName" placeholder="ollama model, e.g. qwen2.5-coder:7b"><button class="b" onclick="pull()">Pull</button><span id="pulls" class="sub"></span></div>
+  <div class="row" id="pullRow"><input id="pullName" placeholder="ollama model, e.g. qwen2.5-coder:7b"><button class="b" onclick="pull()">Pull</button><span id="pulls" class="sub"></span></div>
   <div class="card"><table id="inv"></table></div>
 </section>
 <section id="usage">
-  <p class="sub">Calls are counted when an app talks to Ollama through the proxy <code id="proxyUrl"></code> instead of <code>127.0.0.1:11434</code>. Send an <code>X-Caller</code> header to name the app; otherwise it is detected from the calling process.</p>
+  <p class="sub" id="proxyNote">Calls are counted when an app talks to Ollama through the proxy <code id="proxyUrl"></code> instead of <code>127.0.0.1:11434</code>. Send an <code>X-Caller</code> header to name the app; otherwise it is detected from the calling process.</p>
   <div class="row"><select id="days" onchange="loadUsage()"><option value="1">Last day</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select></div>
   <h2>By model</h2><div class="card"><table id="byModel"></table></div>
   <h2>By app</h2><div class="card"><table id="byCaller"></table></div>
@@ -66,13 +77,19 @@ header,nav{flex-wrap:wrap}.card{overflow-x:auto;min-width:0}input{max-width:100%
 </section>
 <section id="cleanup">
   <p class="sub">Nothing is deleted without your click and a confirm. Files go to the system Trash (restore from Files → Trash or <code>gio trash --restore</code>); Ollama models are deleted and must be pulled again.</p>
-  <h2>Duplicates <span class="sub" id="dupSave"></span></h2><div class="card"><table id="dups"></table></div>
+  <h2>Duplicates <span class="sub" id="dupSave"></span></h2><div class="card" id="dupCard"><table id="dups"></table></div>
   <h2>Not read for <span id="ud"></span> days</h2><div class="card"><table id="unused"></table></div>
   <h2>Large models</h2><div class="card"><table id="large"></table></div>
 </section>
 <section id="settings">
-  <div class="card" style="max-width:640px">
-    <h3>Clean-up</h3>
+  <div class="card" style="max-width:640px" id="settingsCard">
+    <h3>GPU guard</h3>
+    <p class="sub">When on, loaded Ollama and LM Studio models are unloaded while heavy GPU work runs (a render, a training run), and kept unloaded until it ends. A Reload button appears afterwards.</p>
+    <div class="row"><label class="switch"><input type="checkbox" id="g_on" aria-label="GPU guard on or off"><span></span></label> Guard on</div>
+    <div class="row">Trigger names (comma-separated) <input id="g_names" size="30"></div>
+    <div class="row">Or any other GPU process using at least <input id="g_mib" type="number" style="width:90px"> MiB</div>
+    <div class="row">Or free GPU memory below <input id="g_free" type="number" style="width:90px"> MiB while a non-model job of 256 MiB or more runs</div>
+    <h3 style="margin-top:18px">Clean-up</h3>
     <div class="row">"Unused" after <input id="s_days" type="number" style="width:70px"> days; "large" from <input id="s_gb" type="number" step="0.1" style="width:70px"> GB</div>
     <button class="b" onclick="saveSettings()">Save</button>
   </div>
@@ -101,8 +118,12 @@ function chart(title,data,key,max,unit){if(!data.length)return `<div class="card
  const pts=data.map(d=>`${((d.ts-t0)/(t1-t0||1)*600).toFixed(1)},${(110-(d[key]||0)/mx*100).toFixed(1)}`).join(" ");
  const last=data[data.length-1][key];
  return `<div class="card"><h3>${title} <span class="sub">now ${last==null?"—":last.toFixed(1)} ${unit}, peak ${Math.max(...data.map(d=>d[key]||0)).toFixed(1)}</span></h3><svg class="chart" viewBox="0 0 600 115" preserveAspectRatio="none"><polyline fill="none" stroke="var(--acc)" stroke-width="1.5" vector-effect="non-scaling-stroke" points="${pts}"/></svg></div>`}
+function setGuard(on){doit("/api/settings",{guard_enabled:on},on?"GPU guard on":"GPU guard off")}
 async function loadOverview(){
- const L=await api("/api/live"),g=L.gpu||{};
+ const L=await api("/api/live"),g=L.gpu||{},G=L.guard,on=L.settings.guard_enabled;
+ $("guardQuick").checked=on;$("guardState").textContent=on?(G.active?"On, holding models unloaded":"On, watching"):"Off";
+ $("guardWhat").textContent=on?`Triggers: ${L.settings.guard_names.join(", ")}, any other job over ${L.settings.guard_other_mib} MiB, or less than ${L.settings.guard_free_mib} MiB free.`+(L.gpu?"":" Needs an NVIDIA GPU."):"Turn on to free GPU memory for renders and training automatically.";
+ $("guardBanner").innerHTML=G.active?`<div class="banner warn"><b>GPU guard is holding models unloaded</b> because of ${esc(G.reason)} (since ${ago(G.since)}).</div>`:(G.unloaded.length?`<div class="banner warn">GPU guard unloaded ${G.unloaded.map(esc).join(", ")}. <button class="b" onclick="doit('/api/guard/reload',{},'Reloading')">Reload them</button></div>`:"");
 
  $("gauges").innerHTML=gauge("GPU memory",g.vram_used!=null?g.vram_used/1024:null,g.vram_total/1024,"GB",`of ${(g.vram_total/1024||0).toFixed(1)} GB · ${esc(g.name||"no NVIDIA GPU found")}`)+gauge("GPU use",g.util,100,"%")+gauge("GPU temperature",g.temp,95,"°C",g.power!=null?`${g.power.toFixed(0)} W`:"")+gauge("RAM",L.ram.used,L.ram.total,"GB",`of ${L.ram.total.toFixed(1)} GB`);
  const loaded=[...L.ollama.loaded.map(m=>({src:"Ollama",name:m.name,vram:m.size_vram,size:m.size,exp:m.expires_at,ctx:m.context_length})),...L.lmstudio.loaded.map(m=>({src:"LM Studio",name:m.modelKey||m.identifier,size:m.sizeBytes,id:m.identifier}))];
@@ -113,7 +134,7 @@ async function loadOverview(){
  const oc=L.ollama.controls;
  const obtn=(L.ollama.up?["stop","restart"]:["start"]).filter(a=>oc.includes(a)).map(a=>btn("ollama",a,a[0].toUpperCase()+a.slice(1),a=="stop"?"danger":"")).join(" ");
  $("runtimes").innerHTML=rt("Ollama",L.ollama.up,`<div class="sub">${esc(L.ollama.url)} · usage proxy ${esc(L.proxy)}</div>${oc.length?"":'<div class="sub">Set MH_OLLAMA_START_CMD / _STOP_CMD / _RESTART_CMD to control it from here.</div>'}`,obtn)
-  +(L.lmstudio.installed?rt("LM Studio service",L.lmstudio.up,`<div class="sub">${L.lmstudio.up?"":"Only started when you click Start or use lms."}</div>`,L.lmstudio.up?btn("lmstudio","stop","Stop","danger"):btn("lmstudio","start","Start")):"");
+  +(L.lmstudio.installed?rt("LM Studio service",L.lmstudio.up,`<div class="sub">${L.lmstudio.up?"":"Only started when you click Start or use lms."}</div>`,L.lmstudio.up?btn("lmstudio","stop","Stop","danger"):(L.lmstudio.can_start?btn("lmstudio","start","Start"):'<span class="sub">Start LM Studio on the host (not possible from inside Docker).</span>')):"");
  table($("procs"),[{h:"PID",num:1,f:r=>r.pid},{h:"Process",f:r=>esc(r.name)},{h:"GPU memory",num:1,f:r=>r.mib+" MiB"},{h:"",f:r=>r.runtime?'<span class="pill">model runtime</span>':""}],L.procs,L.gpu?"No GPU compute processes":"nvidia-smi not found: GPU figures need an NVIDIA GPU (and, in Docker, the NVIDIA container runtime)");
  const H=await api("/api/history?hours=24");
  $("charts").innerHTML=chart("GPU memory (GB)",H.map(h=>({ts:h.ts,v:h.vram_used/1024})),"v",(g.vram_total||4096)/1024,"GB")+chart("GPU use (%)",H,"gpu_util",100,"%")+chart("GPU temperature (°C)",H,"temp",0,"°C")+chart("RAM (GB)",H,"ram_used",L.ram.total,"GB");
@@ -146,10 +167,31 @@ async function loadCleanup(){const C=await api("/api/cleanup");$("dupSave").text
  table($("dups"),[{h:"Copies",f:r=>r.paths.map(p=>`<div class="path">${esc(p)} <button class="b danger" onclick="trashPath(${js(p)})">Trash this copy</button></div>`).join("")},{h:"Each",num:1,f:r=>gb(r.size)},{h:"Saves",num:1,f:r=>gb(r.save)}],C.duplicates,"No identical copies found");
  const simple=[{h:"Model",f:r=>`<b>${esc(r.name)}</b><div class="path">${esc(r.path)}</div>`},{h:"Source",f:r=>esc(r.source)},{h:"Size",num:1,f:r=>gb(r.size)},{h:"Last read",f:r=>ago(r.last_read)},{h:"",f:r=>r.source=="Ollama"?`<button class="b danger" onclick="delOllama(${js(r.name)})">Delete</button>`:`<button class="b danger" onclick="trashPath(${js(r.path)})">Trash</button>`}];
  table($("unused"),simple,C.unused,"Everything was read recently");table($("large"),simple,C.large.sort((a,b)=>b.size-a.size))}
-async function loadSettings(){const L=await api("/api/live"),s=L.settings;$("s_days").value=s.unused_days;$("s_gb").value=s.large_gb;
+async function loadSettings(){const L=await api("/api/live"),s=L.settings;$("g_on").checked=s.guard_enabled;$("g_names").value=s.guard_names.join(", ");$("g_mib").value=s.guard_other_mib;$("g_free").value=s.guard_free_mib;$("s_days").value=s.unused_days;$("s_gb").value=s.large_gb;
  table($("events"),[{h:"When",f:r=>ago(r.ts)},{h:"Kind",f:r=>esc(r.kind)},{h:"Detail",f:r=>esc(r.detail)}],await api("/api/events"),"No events yet")}
-function saveSettings(){doit("/api/settings",{unused_days:+$("s_days").value,large_gb:+$("s_gb").value},"Saved")}
+function saveSettings(){doit("/api/settings",{guard_enabled:$("g_on").checked,guard_names:$("g_names").value.split(",").map(s=>s.trim()).filter(Boolean),guard_other_mib:+$("g_mib").value,guard_free_mib:+$("g_free").value,unused_days:+$("s_days").value,large_gb:+$("s_gb").value},"Saved")}
 async function refresh(){try{await({overview:loadOverview,models:loadModels,usage:loadUsage,cleanup:loadCleanup,settings:loadSettings})[tab]();$("stamp").textContent="updated "+new Date().toLocaleTimeString()}catch(e){$("stamp").textContent="error: "+e.message}}
+let TOUR=null,ti=0;
+async function startTour(){try{TOUR=(await api("/api/tour")).steps;ti=0;tourStep()}catch(e){toast("Tour unavailable: "+e.message)}}
+function tourEnd(){["tourHole","tourCard"].forEach(id=>$(id)&&$(id).remove());TOUR=null;api("/api/tour",{seen:true}).catch(()=>{});$("tourBtn").focus()}
+function tourStep(){const s=TOUR[ti];if(tab!=s.tab){tab=s.tab;location.hash=tab;show()}
+ setTimeout(()=>{let hole=$("tourHole"),card=$("tourCard");
+  if(!hole){hole=document.createElement("div");hole.id="tourHole";document.body.append(hole);card=document.createElement("div");card.id="tourCard";card.setAttribute("role","dialog");card.setAttribute("aria-modal","true");card.setAttribute("aria-labelledby","tourTitle");document.body.append(card)}
+  const el=s.target&&document.querySelector(s.target);
+  card.innerHTML=`<div class="sub">Step ${ti+1} of ${TOUR.length}</div><h4 id="tourTitle">${esc(s.title)}</h4><p>${esc(s.text)}</p><div class="row"><button class="b" id="tourSkip">Skip tour</button><span>${ti?'<button class="b" id="tourBack">Back</button> ':""}<button class="b" id="tourNext" style="border-color:var(--acc)">${ti==TOUR.length-1?"Done":"Next"}</button></span></div>`;
+  $("tourSkip").onclick=tourEnd;$("tourNext").onclick=()=>{ti==TOUR.length-1?tourEnd():(ti++,tourStep())};if(ti)$("tourBack").onclick=()=>{ti--;tourStep()};
+  if(el){el.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+   setTimeout(()=>{const r=el.getBoundingClientRect(),pad=6,cw=Math.min(360,innerWidth-24),ch=card.offsetHeight,gap=16;
+    card.style.left=Math.max(12,Math.min(r.left,innerWidth-cw-12))+"px";
+    let top=r.top-pad,bottom=r.bottom+pad;
+    if(innerHeight-bottom>=ch+gap*2)card.style.top=bottom+gap+"px";            // room below the target
+    else if(top>=ch+gap*2)card.style.top=top-gap-ch+"px";                     // room above it
+    else{card.style.top=innerHeight-ch-gap+"px";bottom=Math.min(bottom,innerHeight-ch-gap*2)}  // tall target: card at the bottom, highlight stops above it
+    Object.assign(hole.style,{display:"block",left:r.left-pad+"px",top:Math.max(top,4)+"px",width:r.width+2*pad+"px",height:Math.max(bottom-Math.max(top,4),40)+"px"})},350)}
+  else{Object.assign(hole.style,{display:"block",left:"50%",top:"50%",width:"0px",height:"0px"});const cw=Math.min(360,innerWidth-24);card.style.left=(innerWidth-cw)/2+"px";card.style.top=innerHeight/2-110+"px"}
+  $("tourNext").focus()},80)}
+document.addEventListener("keydown",e=>{if(TOUR&&e.key=="Escape")tourEnd()});
+api("/api/tour").then(t=>{if(!t.seen)startTour()}).catch(()=>{});
 show();setInterval(()=>{if(tab=="overview"||tab=="usage")refresh()},5000);
 </script>
 </body>

@@ -70,8 +70,77 @@ class Guards(unittest.TestCase):
 
     def test_settings_types_and_bounds(self):
         s = server.act("/api/settings", {"unused_days": 30, "large_gb": "9", "evil": 1, "unused_days_x": 2})
-        self.assertEqual(s, {"unused_days": 30, "large_gb": 1.0})
+        self.assertEqual((s["unused_days"], s["large_gb"]), (30, 1.0))
+        self.assertNotIn("evil", s)
         self.assertEqual(server.act("/api/settings", {"unused_days": -5})["unused_days"], 30)
+
+
+class Guard(unittest.TestCase):
+    def setUp(self):
+        self.real_unload = server.unload_all
+        server.unload_all = lambda: ["ollama:fake"]
+        server.guard.update(active=False, since=None, reason="", unloaded=[], pid=None)
+
+    def tearDown(self):
+        server.unload_all = self.real_unload
+        server.act("/api/settings", {"guard_enabled": False})
+
+    def test_off_by_default_and_when_off(self):
+        self.assertFalse(server.DEFAULT_SETTINGS["guard_enabled"])
+        server.act("/api/settings", {"guard_enabled": False})
+        server.guard_check([{"pid": 2, "name": "/opt/blender/blender", "mib": 3000, "runtime": False}])
+        self.assertFalse(server.guard["active"])
+
+    def test_on_triggers_holds_and_clears(self):
+        server.act("/api/settings", {"guard_enabled": True})
+        runtime = {"pid": 1, "name": "/x/ollama/llama-server", "mib": 3000, "runtime": True}
+        server.guard_check([runtime])
+        self.assertFalse(server.guard["active"])  # the model runtime itself never triggers it
+        server.guard_check([runtime, {"pid": 2, "name": "/opt/blender/blender", "mib": 300, "runtime": False}])
+        self.assertTrue(server.guard["active"])
+        self.assertEqual(server.guard["unloaded"], ["ollama:fake"])
+        server.guard_check([])
+        self.assertFalse(server.guard["active"])
+        small = {"pid": 4, "name": "python3", "mib": 600, "runtime": False}
+        server.guard_check([small], {"vram_free": 2000})
+        self.assertFalse(server.guard["active"])  # plenty free: no pressure
+        server.guard_check([small], {"vram_free": 200})
+        self.assertTrue(server.guard["active"])  # squeezed by a loaded model
+        server.guard_check([small], {"vram_free": 3000})
+        self.assertTrue(server.guard["active"])  # held while that job runs
+        server.guard_check([], {"vram_free": 3800})
+        self.assertFalse(server.guard["active"])
+
+    def test_bad_guard_settings_refused(self):
+        s = server.act("/api/settings", {"guard_enabled": "yes", "guard_names": ["ok", "bad;name"], "guard_other_mib": True})
+        self.assertFalse(s["guard_enabled"])
+        self.assertEqual(s["guard_names"], ["blender"])
+        self.assertEqual(s["guard_other_mib"], 1024)
+
+
+class Tour(unittest.TestCase):
+    def test_steps_are_valid(self):
+        self.assertTrue(server.tour.check())
+        self.assertGreaterEqual(len(server.tour.steps()), 5)
+
+    def test_seen_round_trip(self):
+        d = tempfile.mkdtemp(dir=TMP)
+        self.assertFalse(server.tour.state(d)["seen"])
+        server.tour.mark_seen(d)
+        self.assertTrue(server.tour.is_seen(d))
+        server.tour.mark_seen(d, False)
+        self.assertFalse(server.tour.is_seen(d))
+
+    def test_api(self):
+        self.assertTrue(server.act("/api/tour", {"seen": True})["seen"])
+        self.assertFalse(server.act("/api/tour", {"seen": "true"})["seen"])  # only a real true counts
+
+    def test_page_has_every_target(self):
+        with open(os.path.join(os.path.dirname(server.__file__), "static", "index.html")) as f:
+            html = f.read()
+        for s in server.tour.steps():
+            if s["target"]:
+                self.assertIn('id="%s"' % s["target"][1:], html, s["target"])
 
 
 class Inventory(unittest.TestCase):
