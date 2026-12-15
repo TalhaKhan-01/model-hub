@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Model Hub: every local AI model on your machine, in one place</title>
+<meta name="description" content="A small open-source dashboard that finds every AI model on your machine, shows what sits in GPU memory, counts which app uses which model, and frees space. Runs on 127.0.0.1, standard-library Python, MIT.">
+<meta name="theme-color" content="#F5F6F2">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/familjen-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="vendor/lenis.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav" id="top">
+  <a class="brand" href="#top" aria-label="Model Hub, back to top">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="18" width="6" height="10" rx="1.5"/><rect x="13" y="10" width="6" height="18" rx="1.5"/><rect x="23" y="4" width="6" height="24" rx="1.5"/></svg>
+    <span>Model Hub</span>
+  </a>
+  <nav aria-label="Sections">
+    <a href="#problem">Why</a>
+    <a href="#memory">Memory map</a>
+    <a href="#features">What you get</a>
+    <a href="#install">Install</a>
+    <a href="#fineprint">Security</a>
+  </nav>
+  <a class="btn btn-quiet" data-repo href="#">Source on GitHub</a>
+</header>
+
+<main id="main">
+
+<section class="hero" id="hero">
+  <div class="hero-copy">
+    <p class="label reveal">// local ai, one dashboard</p>
+    <h1 class="reveal">
+      <span class="l1">Every model on your machine.</span>
+      <span class="l2">What it costs your GPU.</span>
+      <span class="l3">Who keeps calling it.</span>
+    </h1>
+    <p class="lede reveal">Ollama, LM Studio, the Hugging Face cache and the model files your projects quietly downloaded, in one page. Model Hub runs next to them on 127.0.0.1 and never sends anything anywhere.</p>
+    <div class="cmd reveal" id="heroCmd">
+      <code><span class="p">$</span> python3 server.py</code>
+      <button class="btn btn-primary copy" data-copy="git clone REPO model-hub &amp;&amp; cd model-hub &amp;&amp; python3 server.py">Copy install command</button>
+    </div>
+    <p class="hero-links reveal"><a href="?reel" class="textlink">Watch the reel</a><span class="sep" aria-hidden="true"></span><span class="fine">MIT · Python 3.10+ · no dependencies</span></p>
+  </div>
+
+  <figure class="window reveal" aria-label="The Model Hub dashboard, animated">
+    <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:8765</span></div>
+    <div class="dash" aria-hidden="true">
+      <div class="dash-gauges">
+        <div class="g"><span class="gl">GPU memory</span><b><span data-num="vram">2.6</span> <small>of 4.0 GB</small></b><div class="gbar"><i data-bar="vram" style="--v:.65"></i></div></div>
+        <div class="g"><span class="gl">GPU use</span><b><span data-num="util">31</span> <small>%</small></b><div class="gbar"><i data-bar="util" style="--v:.31"></i></div></div>
+        <div class="g"><span class="gl">RAM</span><b><span data-num="ram">7.4</span> <small>of 15 GB</small></b><div class="gbar"><i data-bar="ram" style="--v:.49"></i></div></div>
+      </div>
+      <div class="dash-row head"><span>Loaded now</span><span>In GPU</span><span>Unloads in</span></div>
+      <div class="dash-row"><span class="m">qwen2.5-coder:7b</span><span>2.59 GB</span><span data-num="ttl">4:58</span></div>
+      <div class="dash-row head"><span>Recent calls</span><span>Tokens</span><span>Speed</span></div>
+      <ul class="feed" data-feed></ul>
+    </div>
+  </figure>
+</section>
+
+<section class="problem" id="problem">
+  <div class="section-head">
+    <p class="label reveal">// the problem</p>
+    <h2 class="reveal">Models hide in five places, and none of them talk to each other.</h2>
+    <p class="reveal">We counted on one developer laptop in December 2026: 21 GB of models, spread over tools that each only know about their own.</p>
+  </div>
+  <div class="bars" role="list">
+    <div class="bar" role="listitem" style="--w:1"><span class="bl">Ollama</span><span class="track"><i></i></span><span class="bv">9.4 GB</span></div>
+    <div class="bar" role="listitem" style="--w:.62"><span class="bl">Hugging Face cache</span><span class="track"><i></i></span><span class="bv">5.8 GB</span></div>
+    <div class="bar" role="listitem" style="--w:.46"><span class="bl">Chrome's built-in model</span><span class="track"><i></i></span><span class="bv">4.3 GB</span></div>
+    <div class="bar" role="listitem" style="--w:.15"><span class="bl">Inside project folders</span><span class="track"><i></i></span><span class="bv">1.4 GB</span></div>
+    <div class="bar" role="listitem" style="--w:.03"><span class="bl">LM Studio</span><span class="track"><i></i></span><span class="bv">0.1 GB</span></div>
+  </div>
+  <p class="aside reveal">Same laptop, one more number: <strong>4 GB</strong> of GPU memory, shared by every one of them, plus Blender, plus whatever you are training.</p>
+</section>
+
+<section class="memory" id="memory" aria-labelledby="memTitle">
+  <div class="memory-sticky">
+    <div class="section-head">
+      <p class="label">// memory map</p>
+      <h2 id="memTitle">Four gigabytes, and everyone wants them.</h2>
+    </div>
+    <div class="vram" aria-hidden="true">
+      <div class="vram-scale"><span>0</span><span>1 GB</span><span>2 GB</span><span>3 GB</span><span>4 GB</span></div>
+      <div class="vram-track">
+        <div class="blk sys" style="--x:0;--w:.03"></div>
+        <div class="blk llm" data-blk="llm"><span>qwen2.5-coder:7b</span></div>
+        <div class="blk job" data-blk="job"><span>Blender render</span></div>
+        <div class="free" data-free><span data-free-label>3.9 GB free</span></div>
+      </div>
+    </div>
+    <p class="mem-caption" data-mem-caption aria-live="polite">Your GPU, idle.</p>
+    <div class="mem-steps-ctrl">
+      <button class="btn btn-quiet" data-mem-prev>Previous step</button>
+      <span class="mem-count" data-mem-count>1 of 6</span>
+      <button class="btn btn-quiet" data-mem-next>Next step</button>
+    </div>
+  </div>
+  <ol class="mem-steps">
+    <li data-step="0">Your GPU, idle.</li>
+    <li data-step="1">A coding model loads for one question and stays for five minutes. 2.6 of 4 GB, gone.</li>
+    <li data-step="2">You start a render. It needs 1.8 GB and finds 1.3. It slows to a crawl, or crashes.</li>
+    <li data-step="3">With the GPU guard on, Model Hub sees the squeeze and unloads the model.</li>
+    <li data-step="4">The render gets the room it needs.</li>
+    <li data-step="5">The render ends. One click puts the model back.</li>
+  </ol>
+</section>
+
+<section class="features" id="features">
+  <div class="section-head">
+    <p class="label reveal">// what you get</p>
+    <h2 class="reveal">One page for everything your models do.</h2>
+  </div>
+
+  <article class="feat feat-wide reveal">
+    <div class="ft">
+      <h3>A list of every model, wherever it lives</h3>
+      <p>Ollama, LM Studio, the Hugging Face cache and weight files inside your projects, with what each one is, how big, which project it belongs to and when something last read it.</p>
+    </div>
+    <div class="specimen table" aria-hidden="true">
+      <div><b>qwen2.5-coder:7b</b><span>Ollama</span><span>LLM</span><span>4.68 GB</span></div>
+      <div><b>faster-whisper-small</b><span>Hugging Face</span><span>speech-to-text</span><span>486 MB</span></div>
+      <div><b>kokoro-v1.0.onnx</b><span>my-narrator</span><span>text-to-speech</span><span>326 MB</span></div>
+      <div><b>RealESRGAN_x4plus.pth</b><span>upscaler</span><span>upscaler</span><span>67 MB</span></div>
+    </div>
+  </article>
+
+  <article class="feat reveal">
+    <h3>Which app called which model</h3>
+    <p>Point an app at port 8766 instead of 11434. Every call is counted: model, app, tokens, seconds, tokens per second.</p>
+    <div class="specimen counter" aria-hidden="true"><span>test-runner</span><b data-count="204">0</b><small>tokens at 10.0/s</small></div>
+  </article>
+
+  <article class="feat reveal">
+    <h3>Space you can take back</h3>
+    <p>Byte-identical copies, models nobody opened in 60 days, the biggest offenders. Files go to your Trash, so nothing is lost by accident.</p>
+    <div class="specimen dup" aria-hidden="true"><span>kokoro-v1.0.onnx</span><span>kokoro-v1.0.onnx</span><b>326 MB twice</b></div>
+  </article>
+
+  <article class="feat reveal">
+    <h3>Load, unload, pull, delete</h3>
+    <p>Keep a model warm for two hours or drop it now. Pull a new one and watch the progress. Start and stop LM Studio's background service.</p>
+  </article>
+
+  <article class="feat reveal">
+    <h3>A tour the first time</h3>
+    <p>Ten short steps over the real dashboard on your first visit, and a Tour button for later.</p>
+  </article>
+</section>
+
+<section class="install" id="install">
+  <div class="section-head">
+    <p class="label reveal">// install</p>
+    <h2 class="reveal">Three steps, no package manager.</h2>
+  </div>
+  <ol class="steps">
+    <li class="reveal">
+      <h3>Run it</h3>
+      <div class="tabs" role="tablist" aria-label="How to run Model Hub">
+        <button role="tab" aria-selected="true" aria-controls="t-py" id="tab-py">Python</button>
+        <button role="tab" aria-selected="false" aria-controls="t-dk" id="tab-dk" tabindex="-1">Docker</button>
+        <button role="tab" aria-selected="false" aria-controls="t-gpu" id="tab-gpu" tabindex="-1">Docker with GPU</button>
+      </div>
+      <pre class="code" role="tabpanel" id="t-py" aria-labelledby="tab-py"><code>git clone <span data-repo-text>REPO</span> model-hub
+cd model-hub
+python3 server.py</code></pre>
+      <pre class="code" role="tabpanel" id="t-dk" aria-labelledby="tab-dk" hidden><code>MH_UID=$(id -u) MH_GID=$(id -g) \
+  docker compose up -d --build</code></pre>
+      <pre class="code" role="tabpanel" id="t-gpu" aria-labelledby="tab-gpu" hidden><code># needs the NVIDIA Container Toolkit
+MH_UID=$(id -u) MH_GID=$(id -g) \
+  docker compose -f compose.yaml -f compose.gpu.yaml up -d --build</code></pre>
+    </li>
+    <li class="reveal">
+      <h3>Open it</h3>
+      <p>Go to <code>http://127.0.0.1:8765</code>. The tour starts by itself the first time.</p>
+    </li>
+    <li class="reveal">
+      <h3>Point your apps at the proxy</h3>
+      <p>Anything that talks to Ollama can use <code>http://127.0.0.1:8766</code> instead. Add an <code>X-Caller</code> header to give the app a name.</p>
+    </li>
+  </ol>
+</section>
+
+<section class="fineprint" id="fineprint">
+  <div class="section-head">
+    <p class="label reveal">// the fine print</p>
+    <h2 class="reveal">It can delete things, so it is careful.</h2>
+  </div>
+  <dl class="guarantees reveal">
+    <div><dt>Loopback only</dt><dd>Listens on 127.0.0.1. Any other address is refused unless you say so on purpose.</dd></div>
+    <div><dt>Web pages can't drive it</dt><dd>Requests from other sites are refused, and the Host header is checked against DNS rebinding.</dd></div>
+    <div><dt>Trash, not delete</dt><dd>Only files the inventory lists, only into your system Trash, never outside the folders it scans.</dd></div>
+    <div><dt>No shell</dt><dd>Every command runs as an argument list. Model names are checked before use.</dd></div>
+    <div><dt>Nothing to install</dt><dd>Standard-library Python. Nothing from npm or PyPI runs on your machine.</dd></div>
+    <div><dt>Checked before release</dt><dd>Scanned with TestForge and reviewed by hand. Findings and fixes are in the repository.</dd></div>
+  </dl>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="foot-mark">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="18" width="6" height="10" rx="1.5"/><rect x="13" y="10" width="6" height="18" rx="1.5"/><rect x="23" y="4" width="6" height="24" rx="1.5"/></svg>
+    <p>Model Hub is free and open source under the MIT licence.</p>
+  </div>
+  <p class="foot-links"><a data-repo href="#">Source</a><a data-repo-path="/blob/main/SECURITY.md" href="#">Security</a><a data-repo-path="/issues" href="#">Report a problem</a><a href="?reel">Watch the reel</a></p>
+</footer>
+
+<div class="reel-ui" aria-hidden="true">
+  <div class="reel-card reel-open"><p class="label">// model hub</p><p class="reel-title">Every model on your machine.<br>In one place.</p></div>
+  <div class="reel-card reel-end"><p class="reel-title">Model Hub</p><p class="reel-sub">Free and open source. Runs on 127.0.0.1.</p><p class="reel-url" data-repo-text>REPO</p></div>
+  <p class="reel-caption" data-reel-caption></p>
+  <div class="reel-progress"><i data-reel-progress></i></div>
+</div>
+
+<script src="config.js"></script>
+<script src="vendor/lenis.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

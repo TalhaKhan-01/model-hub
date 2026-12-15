@@ -78,6 +78,13 @@ The Clean-up limits ("unused" after N days, "large" from N GB) are set on the Se
 
 Model Hub can delete models and stop processes, so it only listens on loopback, checks the `Host` header (against DNS rebinding), refuses requests from other web origins, validates every model name, runs commands without a shell, and only moves files to the Trash from inside the scanned folders. See [SECURITY.md](SECURITY.md) for the details and how to report a problem.
 
+## Website
+
+`site/` is the project page: plain HTML, CSS and JavaScript, every asset local (fonts and Lenis vendored with their licences). Deploy it as a static site with `site` as the root folder. Set the repository URL in `site/config.js` first.
+
+- Open `site/index.html?reel` to watch the page play itself as a 66-second showreel (Esc or a click stops it; `?reel&loop` repeats). Record the screen to get a promo video.
+- With "reduce motion" switched on in the OS, every section shows complete and still.
+
 ## Development
 
 ```bash
