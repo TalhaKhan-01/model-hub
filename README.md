@@ -5,6 +5,7 @@
 - **Inventory**: every model on disk in one table: source, kind (LLM, speech-to-text, text-to-speech, embedding, upscaler, matting, image generation, ...), size, which project it belongs to, when it was last used.
 - **Live monitor**: GPU memory, use, temperature and power (NVIDIA), RAM, processes on the GPU, and which models are loaded right now with their unload time; 24-hour charts.
 - **Control**: load (with a keep-alive), unload, pull and delete Ollama models; load and unload in LM Studio and start or stop its background service.
+- **Configure**: make your own variant of an installed Ollama model (context length, sampling, system prompt, stop words) from a preset, see whether it will fit on your GPU before you create it, copy the Modelfile, and try it with a prompt (reply, tokens per second, share on the GPU).
 - **Usage tracking**: a pass-through proxy in front of Ollama counts every call: model, calling app, tokens in and out, time and tokens per second.
 - **Clean-up report**: identical copies (checked by SHA-256), models not read for a while and large models, with the space each frees. Files go to your system Trash, never straight to deletion.
 
@@ -72,6 +73,7 @@ The Clean-up limits ("unused" after N days, "large" from N GB) are set on the Se
 - One Python process. A sampler reads `nvidia-smi` and `/proc` every 5 seconds and stores a sample every 30 seconds (kept 7 days) in SQLite.
 - The inventory asks Ollama for its models, reads the Hugging Face cache and walks the scan roots for weight files (`.gguf .safetensors .onnx .pt .pth .ckpt .nemo .tflite`, and `.bin` from 100 MB). Rescan from the Models tab.
 - LM Studio's `lms` tool starts its background service by itself, so Model Hub only calls it when that service already runs or when you click a button.
+- The Configure tab's memory estimate is weights + context memory (2 × layers × KV heads × head size × context length × bytes per value, from Ollama's model metadata) + 10 %, against the GPU memory left after non-model GPU work. Variants are created through Ollama's `/api/create`; nothing is downloaded.
 - The proxy streams every response straight through and reads the token counts from the last chunk.
 
 ## Security

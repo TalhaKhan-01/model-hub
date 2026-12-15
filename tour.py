@@ -28,6 +28,9 @@ STEPS = [
      "Sort by any column, filter by name or source, load, delete or move a file to the Trash."),
     ("models", "#pullRow", "Get a new model",
      "Type an Ollama model name, for example qwen2.5-coder:7b, and Pull. Progress shows next to the button."),
+    ("configure", "#cfgCard", "Make your own variant",
+     "Pick an installed model, start from a preset, set the context length, sampling and a system prompt. "
+     "The memory bar shows if it will fit on your GPU before you create it; Try it answers a test prompt with its speed."),
     ("usage", "#proxyNote", "Track which app uses what",
      "Point an app at the usage proxy instead of Ollama and every call is counted here: model, app, tokens and speed."),
     ("cleanup", "#dupCard", "Free up space",
@@ -37,7 +40,7 @@ STEPS = [
      "The GPU guard's triggers and the clean-up limits live here. That's it: enjoy Model Hub."),
 ]
 SELECTOR = re.compile(r"^(#[A-Za-z][\w-]*)?$")
-TABS = {"overview", "models", "usage", "cleanup", "settings"}
+TABS = {"overview", "models", "configure", "usage", "cleanup", "settings"}
 
 
 def steps():

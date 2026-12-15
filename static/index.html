@@ -39,7 +39,15 @@ svg.chart{width:100%;height:120px;display:block}.banner{padding:10px 14px;border
 code{background:#0b0d11;padding:1px 5px;border-radius:4px;word-break:break-all}
 header,nav{flex-wrap:wrap}.card{overflow-x:auto;min-width:0}input{max-width:100%}
 @media (max-width:640px){header{gap:8px;padding:10px 12px}#stamp{margin-left:0!important;width:100%}main{padding:12px}.grid{grid-template-columns:1fr 1fr;gap:10px}.big{font-size:20px}}
+textarea{background:#0b0d11;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit;width:100%;resize:vertical}
+.cfg{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;align-items:start}.cfg .card+.card{margin-top:14px}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px 14px}.pgrid label{display:block;font-size:12px;color:var(--dim)}.pgrid input{width:100%;margin-top:3px}
+.mem{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line);margin:10px 0 6px}.mem i{display:block;height:100%}
+pre.mf{background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-word;font-size:12px;margin:8px 0;max-height:260px;overflow:auto}
+.err{color:var(--bad);font-size:12px;min-height:1em}.reply{white-space:pre-wrap;background:#0b0d11;border-radius:8px;padding:10px;margin-top:8px}
+@media (max-width:900px){.cfg{grid-template-columns:1fr}}
 </style>
+<link rel="icon" href="data:,">
 </head>
 <body>
 <header>
@@ -67,6 +75,40 @@ header,nav{flex-wrap:wrap}.card{overflow-x:auto;min-width:0}input{max-width:100%
   </div>
   <div class="row" id="pullRow"><input id="pullName" placeholder="ollama model, e.g. qwen2.5-coder:7b"><button class="b" onclick="pull()">Pull</button><span id="pulls" class="sub"></span></div>
   <div class="card"><table id="inv"></table></div>
+</section>
+<section id="configure">
+  <p class="sub" style="max-width:860px">Make your own variant of an installed Ollama model: the same weights with your context length, sampling and system prompt, saved under a new name that any app can call. Nothing is downloaded; the base model stays as it is.</p>
+  <div class="cfg">
+   <div>
+    <div class="card" id="cfgCard">
+      <h3>1 · Base model</h3>
+      <div class="row"><select id="c_base" aria-label="Base model"></select> <span class="sub" id="c_info"></span></div>
+      <div class="sub" id="c_lic"></div>
+      <h3 style="margin-top:16px">2 · Start from a preset</h3>
+      <div class="row" id="c_presets"></div>
+      <h3 style="margin-top:16px">3 · Parameters <span class="sub" style="text-transform:none;letter-spacing:0">(empty = the model's default)</span></h3>
+      <div class="pgrid" id="c_params"></div>
+      <h3 style="margin-top:16px">4 · System prompt</h3>
+      <textarea id="c_system" rows="4" placeholder="For example: You are a careful senior Python reviewer. Answer in short bullet points."></textarea>
+      <details style="margin-top:12px"><summary class="sub">Advanced: stop words, prompt template, KV cache type</summary>
+        <div class="row">Stop words (one per line)</div><textarea id="c_stop" rows="2"></textarea>
+        <div class="row">Prompt template (leave empty to keep the base model's; change only for a custom fine-tune)</div><textarea id="c_template" rows="3"></textarea>
+        <div class="row">KV cache type of your Ollama (<code>OLLAMA_KV_CACHE_TYPE</code>) <select id="c_cache"></select></div>
+      </details>
+      <div class="err" id="c_err" role="alert"></div>
+    </div>
+   </div>
+   <div>
+    <div class="card" id="memCard"><h3>Will it fit on the GPU?</h3><div class="mem" id="c_mem"></div><div id="c_memtxt" class="sub"></div></div>
+    <div class="card"><h3>Modelfile</h3><pre class="mf" id="c_mf"></pre><button class="b" id="c_copy">Copy</button> <span class="sub">Works without Model Hub too: <code>ollama create &lt;name&gt; -f Modelfile</code></span></div>
+    <div class="card" id="createCard"><h3>5 · Save it under a name</h3>
+      <div class="row"><input id="c_name" placeholder="e.g. coder-strict" aria-label="Variant name"> <label class="sub"><input type="checkbox" id="c_replace"> replace if it exists</label> <button class="b" id="c_create" style="border-color:var(--acc)">Create</button></div></div>
+    <div class="card" id="tryCard"><h3>6 · Try it</h3>
+      <div class="row"><select id="c_trym" aria-label="Model to try"></select></div>
+      <textarea id="c_prompt" rows="2">Explain what a GPU does in two sentences.</textarea>
+      <div class="row"><button class="b" id="c_try">Run</button> <span class="sub" id="c_trystat"></span></div><div id="c_reply"></div></div>
+   </div>
+  </div>
 </section>
 <section id="usage">
   <p class="sub" id="proxyNote">Calls are counted when an app talks to Ollama through the proxy <code id="proxyUrl"></code> instead of <code>127.0.0.1:11434</code>. Send an <code>X-Caller</code> header to name the app; otherwise it is detected from the calling process.</p>
@@ -98,7 +140,7 @@ header,nav{flex-wrap:wrap}.card{overflow-x:auto;min-width:0}input{max-width:100%
 </main>
 <div id="toast"></div>
 <script>
-const TABS={overview:"Overview",models:"Models",usage:"Usage",cleanup:"Clean-up",settings:"Settings"};
+const TABS={overview:"Overview",models:"Models",configure:"Configure",usage:"Usage",cleanup:"Clean-up",settings:"Settings"};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const js=v=>esc(JSON.stringify(v));
@@ -170,7 +212,43 @@ async function loadCleanup(){const C=await api("/api/cleanup");$("dupSave").text
 async function loadSettings(){const L=await api("/api/live"),s=L.settings;$("g_on").checked=s.guard_enabled;$("g_names").value=s.guard_names.join(", ");$("g_mib").value=s.guard_other_mib;$("g_free").value=s.guard_free_mib;$("s_days").value=s.unused_days;$("s_gb").value=s.large_gb;
  table($("events"),[{h:"When",f:r=>ago(r.ts)},{h:"Kind",f:r=>esc(r.kind)},{h:"Detail",f:r=>esc(r.detail)}],await api("/api/events"),"No events yet")}
 function saveSettings(){doit("/api/settings",{guard_enabled:$("g_on").checked,guard_names:$("g_names").value.split(",").map(s=>s.trim()).filter(Boolean),guard_other_mib:+$("g_mib").value,guard_free_mib:+$("g_free").value,unused_days:+$("s_days").value,large_gb:+$("s_gb").value},"Saved")}
-async function refresh(){try{await({overview:loadOverview,models:loadModels,usage:loadUsage,cleanup:loadCleanup,settings:loadSettings})[tab]();$("stamp").textContent="updated "+new Date().toLocaleTimeString()}catch(e){$("stamp").textContent="error: "+e.message}}
+let CFG=null,cfgT=null;
+async function loadConfigure(){
+ const inv=await api("/api/inventory"),names=[...new Set(inv.items.filter(i=>i.source=="Ollama").map(i=>i.name))].sort();
+ const fill=(el,list,keep)=>{const v=el.value;el.innerHTML=list.map(n=>`<option>${esc(n)}</option>`).join("");if(keep&&list.includes(v))el.value=v};
+ fill($("c_base"),names,1);fill($("c_trym"),names,1);
+ if(!names.length){$("c_err").textContent="No Ollama models installed: pull one in the Models tab first.";return}
+ if(CFG)return;  // fields keep what was typed when coming back to the tab
+ CFG=await api("/api/configure");
+ $("c_params").innerHTML=Object.entries(CFG.params).map(([k,[lo,hi,help]])=>`<label title="${esc(help)}">${k}<input id="p_${k}" type="number" step="any" min="${lo}" max="${hi}" placeholder="default"><span class="sub">${esc(help)}</span></label>`).join("");
+ $("c_presets").innerHTML=Object.keys(CFG.presets).map(n=>`<button class="b" data-p="${esc(n)}">${esc(n)}</button>`).join("");
+ $("c_cache").innerHTML=CFG.caches.map(c=>`<option>${c}</option>`).join("");
+ $("c_presets").onclick=e=>{const p=CFG.presets[e.target.dataset.p];if(!p)return;Object.keys(CFG.params).forEach(k=>$("p_"+k).value=p[k]??"");cfgPreview()};
+ $("cfgCard").addEventListener("input",()=>{clearTimeout(cfgT);cfgT=setTimeout(cfgPreview,300)});
+ $("c_base").onchange=()=>{cfgBase();cfgPreview()};$("c_cache").onchange=cfgPreview;
+ $("c_copy").onclick=()=>navigator.clipboard.writeText($("c_mf").textContent).then(()=>toast("Modelfile copied"),()=>toast("Copy failed: select the text instead"));
+ $("c_create").onclick=cfgCreate;$("c_try").onclick=cfgTry;
+ cfgBase();cfgPreview()}
+function cfgBody(){const p={};Object.keys(CFG.params).forEach(k=>{const v=$("p_"+k).value;if(v!=="")p[k]=Number(v)});
+ const stop=$("c_stop").value.split("\n").filter(x=>x);if(stop.length)p.stop=stop;
+ return {base:$("c_base").value,parameters:p,system:$("c_system").value,template:$("c_template").value,cache:$("c_cache").value}}
+async function cfgBase(){$("c_info").textContent="";$("c_lic").textContent="";try{const b=await api("/api/configure/base?model="+encodeURIComponent($("c_base").value)),d=b.details||{};
+ $("c_info").textContent=[d.parameter_size,d.quantization_level,d.family,gb(b.size),b.native_ctx?`native context ${b.native_ctx.toLocaleString()}`:"",(b.capabilities||[]).join(", ")].filter(x=>x).join(" · ");
+ $("c_lic").textContent=b.license?"Licence: "+b.license.split("\n").find(l=>l.trim()).slice(0,140)+" … (check it before sharing outputs commercially)":"No licence text in this model."}catch(e){$("c_info").textContent="Ollama unreachable: "+e.message}}
+async function cfgPreview(){try{const r=await api("/api/configure/preview",cfgBody());$("c_err").textContent="";$("c_mf").textContent=r.modelfile;
+ const e=r.estimate,tot=Math.max(e.total,e.free||0)||1,col={fits:"var(--ok)",tight:"var(--warn)",spills:"var(--bad)"}[e.verdict]||"var(--acc)";
+ $("c_mem").innerHTML=`<i style="width:${e.weights/tot*100}%;background:${col}"></i><i style="width:${(e.kv_cache||0)/tot*100}%;background:${col};opacity:.55"></i>`;
+ const msg={fits:"Fits on the GPU with room to spare.",tight:"Fits, but only just: other GPU work may push part of it into RAM.",spills:"Won't fit: part of it runs from RAM, several times slower. Lower num_ctx, pick a smaller quantization, or set KV cache to q8_0."}[e.verdict]||"No NVIDIA GPU found: the model will run on the CPU.";
+ $("c_memtxt").innerHTML=`<span class="pill ${e.verdict=="fits"?"ok":e.verdict=="tight"?"warn":"bad"}">${esc(e.verdict||"cpu")}</span> about <b>${gb(e.total)}</b> = weights ${gb(e.weights)} + context memory ${e.kv_cache!=null?gb(e.kv_cache):"unknown"} at ${r.num_ctx.toLocaleString()} tokens + 10 %${e.free!=null?`, against ${gb(e.free)} of GPU memory for models (total minus other GPU work; loaded models get swapped out)`:""}.<br>${msg}${r.native_ctx&&r.num_ctx>r.native_ctx?` <b>num_ctx is above the model's native ${r.native_ctx.toLocaleString()}</b>: quality drops past it.`:""}`}
+ catch(e){$("c_err").textContent=e.message}}
+async function cfgCreate(){const n=$("c_name").value.trim();if(!n){$("c_err").textContent="Give the variant a name first.";return}
+ $("c_create").disabled=true;toast("Creating "+n+"…");try{await api("/api/configure/create",{...cfgBody(),name:n,replace:$("c_replace").checked});toast("Created "+n);
+ const o=document.createElement("option");o.textContent=n;if(![...$("c_trym").options].some(x=>x.value==n))$("c_trym").prepend(o);$("c_trym").value=n}catch(e){$("c_err").textContent=e.message}finally{$("c_create").disabled=false}}
+async function cfgTry(){const m=$("c_trym").value;$("c_try").disabled=true;$("c_trystat").textContent="running "+m+"… (the first call loads it)";$("c_reply").innerHTML="";
+ try{const r=await api("/api/configure/try",{model:m,prompt:$("c_prompt").value});
+  $("c_trystat").innerHTML=`${r.tps??"—"} tokens/s · first token ${r.first_token_s} s · total ${r.total_s} s · ${r.on_gpu==null?"":r.on_gpu>=.99?'<span class="pill ok">all on GPU</span>':`<span class="pill warn">${Math.round(r.on_gpu*100)} % on GPU</span>`}`;
+  $("c_reply").innerHTML=`<div class="reply">${esc(r.response)}</div>`}catch(e){$("c_trystat").textContent="Failed: "+e.message}finally{$("c_try").disabled=false}}
+async function refresh(){try{await({overview:loadOverview,models:loadModels,configure:loadConfigure,usage:loadUsage,cleanup:loadCleanup,settings:loadSettings})[tab]();$("stamp").textContent="updated "+new Date().toLocaleTimeString()}catch(e){$("stamp").textContent="error: "+e.message}}
 let TOUR=null,ti=0;
 async function startTour(){try{TOUR=(await api("/api/tour")).steps;ti=0;tourStep()}catch(e){toast("Tour unavailable: "+e.message)}}
 function tourEnd(){["tourHole","tourCard"].forEach(id=>$(id)&&$(id).remove());TOUR=null;api("/api/tour",{seen:true}).catch(()=>{});$("tourBtn").focus()}

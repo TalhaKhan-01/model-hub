@@ -5,7 +5,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends iproute2 \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY server.py tour.py ./
+COPY server.py tour.py configure.py ./
 COPY static ./static
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 MH_PORT=8765 MH_PROXY_PORT=8766
 USER 1000:1000

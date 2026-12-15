@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 # `python3 -I` leaves the script's folder off sys.path; add only that folder (never the working directory)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tour  # noqa: E402
+import configure  # noqa: E402
 
 VERSION = "1.0.0"
 HOME = os.path.expanduser("~")
@@ -780,6 +781,53 @@ def usage_summary(days):
             "recent": rows("SELECT * FROM usage ORDER BY ts DESC LIMIT 50")}
 
 
+# ---------------------------------------------------------------- configurator (Ollama variants)
+def ollama_base(model):
+    """Size, details and architecture numbers of an installed Ollama model, for the Configure tab."""
+    m = check_model(model)
+    tags = {t["name"]: t for t in ollama("/api/tags", timeout=5).get("models", [])}
+    if m not in tags:
+        raise ValueError("not an installed Ollama model")
+    sh = ollama("/api/show", {"model": m}, timeout=10)
+    info = {k: v for k, v in (sh.get("model_info") or {}).items() if isinstance(v, (int, float, str)) and len(str(v)) < 200}
+    a = configure.arch_numbers(info)
+    return {"model": m, "size": tags[m].get("size", 0), "details": sh.get("details", {}),
+            "capabilities": sh.get("capabilities", []), "license": (sh.get("license") or "")[:2000],
+            "parameters": sh.get("parameters") or "", "system": sh.get("system") or "",
+            "native_ctx": a[3] if a else None, "model_info": info}
+
+
+def configure_request(b):
+    """Validated (base, params, system, template, cache) from a Configure tab request."""
+    base = check_model(b.get("base"))
+    params = configure.check_params(b.get("parameters") or {})
+    system = configure.check_text("system", b.get("system"), configure.MAX_SYSTEM)
+    template = configure.check_text("template", b.get("template"), configure.MAX_TEMPLATE)
+    cache = b.get("cache", "f16")
+    if cache not in configure.KV_BYTES:
+        raise ValueError("cache: one of " + ", ".join(configure.KV_BYTES))
+    return base, params, system, template, cache
+
+
+def model_budget(g, procs):
+    """GPU bytes models can use: total minus non-model GPU work (loaded models count as available: they get swapped out)."""
+    if not g or g.get("vram_total") is None:
+        return None
+    other = sum(p["mib"] for p in procs if not p["runtime"])
+    return int(max(g["vram_total"] - other, 0) * 2**20)
+
+
+def configure_preview(b):
+    base, params, system, template, cache = configure_request(b)
+    info = ollama_base(base)
+    g, procs = gpu()
+    free = model_budget(g, procs)
+    ctx = params.get("num_ctx") or 2048  # shortcut: assumes Ollama's 2048 default when unset; newer Ollama may size it from VRAM
+    return {"modelfile": configure.modelfile(base, params, system, template),
+            "estimate": configure.estimate(info["size"], info["model_info"], ctx, cache, free),
+            "num_ctx": ctx, "native_ctx": info["native_ctx"]}
+
+
 def act(path, b):
     if not isinstance(b, dict):
         raise ValueError("JSON object expected")
@@ -833,6 +881,38 @@ def act(path, b):
             raise ValueError("this runtime action is not available")
         event("runtime", f"{name} {action}")
         return {"ok": True}
+    if path == "/api/configure/preview":
+        return configure_preview(b)
+    if path == "/api/configure/create":
+        base, params, system, template, _ = configure_request(b)
+        name = check_model(b.get("name"))
+        tag = lambda n: n if ":" in n else n + ":latest"  # noqa: E731
+        if tag(name) == tag(base):
+            raise ValueError("pick a new name: the variant must not replace its base model")
+        if tag(name) in {t["name"] for t in ollama("/api/tags", timeout=5).get("models", [])} and b.get("replace") is not True:
+            raise ValueError(f"{name} already exists (tick Replace to overwrite it)")
+        req = {"model": name, "from": base, "stream": False, "parameters": params}
+        if system:
+            req["system"] = system
+        if template:
+            req["template"] = template
+        ollama("/api/create", req, timeout=600)
+        event("create", f"{name} from {base}")
+        threading.Thread(target=scan_inventory, daemon=True).start()
+        return {"created": name}
+    if path == "/api/configure/try":
+        m = check_model(b.get("model"))
+        prompt = b.get("prompt")
+        if not isinstance(prompt, str) or not 0 < len(prompt) <= 4000:
+            raise ValueError("prompt: 1-4000 characters")
+        r = ollama("/api/generate", {"model": m, "prompt": prompt, "stream": False,
+                                     "options": {"num_predict": 512}}, timeout=600)
+        ns = lambda k: (r.get(k) or 0) / 1e9  # noqa: E731
+        loaded = next((x for x in ollama("/api/ps", timeout=3).get("models", []) if x["name"] in (m, m + ":latest")), {})
+        return {"response": r.get("response", ""), "tokens": r.get("eval_count", 0),
+                "tps": round(r["eval_count"] / ns("eval_duration"), 1) if r.get("eval_count") and r.get("eval_duration") else None,
+                "first_token_s": round(ns("load_duration") + ns("prompt_eval_duration"), 2), "total_s": round(ns("total_duration"), 2),
+                "on_gpu": round(loaded["size_vram"] / loaded["size"], 2) if loaded.get("size") else None}
     if path == "/api/tour":
         return {"seen": tour.mark_seen(DATA, b.get("seen") is True)}
     if path == "/api/guard/reload":
@@ -920,6 +1000,11 @@ class Hub(BaseHTTPRequestHandler):
                 return self.send(200, rows("SELECT * FROM events ORDER BY ts DESC LIMIT 100"))
             if u.path == "/api/tour":
                 return self.send(200, tour.state(DATA))
+            if u.path == "/api/configure":
+                return self.send(200, {"params": {k: v[1:] for k, v in configure.PARAMS.items()},
+                                       "presets": configure.PRESETS, "caches": list(configure.KV_BYTES)})
+            if u.path == "/api/configure/base":
+                return self.send(200, ollama_base(q.get("model")))
             if u.path == "/health":
                 return self.send(200, {"ok": True, "version": VERSION})
             self.send(404, {"error": "not found"})

@@ -297,3 +297,71 @@ class LiveServer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+QWEN = {"general.architecture": "qwen2", "qwen2.block_count": 28, "qwen2.attention.head_count": 28,
+        "qwen2.attention.head_count_kv": 4, "qwen2.embedding_length": 3584, "qwen2.context_length": 32768}
+
+
+class Configure(unittest.TestCase):
+    def setUp(self):
+        self.real = server.ollama
+        self.calls = []
+
+        def fake(path, body=None, method=None, timeout=10):
+            self.calls.append((path, body))
+            if path == "/api/tags":
+                return {"models": [{"name": "qwen2.5-coder:7b", "size": 4683087332}]}
+            if path == "/api/show":
+                return {"model_info": QWEN, "details": {"quantization_level": "Q4_K_M"}}
+            return {}
+        server.ollama = fake
+
+    def tearDown(self):
+        server.ollama = self.real
+
+    def test_kv_cache_matches_the_formula(self):
+        # 2 x 28 layers x 4 kv heads x 128 head dim x 8192 ctx x 2 bytes
+        self.assertEqual(server.configure.kv_cache_bytes(QWEN, 8192), 469762048)
+        self.assertEqual(server.configure.kv_cache_bytes(QWEN, 8192, "q8_0"), 234881024)
+        self.assertIsNone(server.configure.kv_cache_bytes({}, 8192))
+
+    def test_estimate_verdicts(self):
+        e = server.configure.estimate(4 * 10**9, QWEN, 2048, free_bytes=6 * 10**9)
+        self.assertEqual(e["verdict"], "fits")
+        self.assertEqual(server.configure.estimate(4 * 10**9, QWEN, 32768, free_bytes=6 * 10**9)["verdict"], "spills")
+
+    def test_parameters_are_whitelisted_and_ranged(self):
+        c = server.configure.check_params
+        self.assertEqual(c({"temperature": 0.2, "num_ctx": 8192, "seed": None, "stop": ["</s>"]}),
+                         {"temperature": 0.2, "num_ctx": 8192, "stop": ["</s>"]})
+        for bad in ({"temperature": 3}, {"num_ctx": 1.5}, {"evil": 1}, {"top_k": True}, {"stop": ["x" * 65]}, {"seed": "1"}):
+            with self.assertRaises(ValueError):
+                c(bad)
+
+    def test_modelfile_text(self):
+        mf = server.configure.modelfile("qwen2.5-coder:7b", {"temperature": 0.2, "stop": ["<|im_end|>"]}, "Be brief.")
+        self.assertEqual(mf, 'FROM qwen2.5-coder:7b\nPARAMETER temperature 0.2\nPARAMETER stop "<|im_end|>"\n'
+                             'SYSTEM """Be brief."""\n')
+        with self.assertRaises(ValueError):
+            server.configure.check_text("system", 'a """ b', 100)
+
+    def test_create_sends_validated_request_and_refuses_base_name(self):
+        r = server.act("/api/configure/create", {"base": "qwen2.5-coder:7b", "name": "coder-strict",
+                                                 "parameters": {"temperature": 0.2}, "system": "Be brief."})
+        self.assertEqual(r, {"created": "coder-strict"})
+        self.assertIn(("/api/create", {"model": "coder-strict", "from": "qwen2.5-coder:7b", "stream": False,
+                                       "parameters": {"temperature": 0.2}, "system": "Be brief."}), self.calls)
+        for name in ("qwen2.5-coder:7b", "-rm", "a b"):
+            with self.assertRaises(ValueError):
+                server.act("/api/configure/create", {"base": "qwen2.5-coder:7b", "name": name})
+        with self.assertRaises(ValueError):  # base must be installed
+            server.act("/api/configure/preview", {"base": "not-here:1b"})
+
+
+class Budget(unittest.TestCase):
+    def test_budget_excludes_other_gpu_work_but_not_models(self):
+        g = {"vram_total": 6144}
+        procs = [{"mib": 3000, "runtime": True}, {"mib": 1024, "runtime": False}]
+        self.assertEqual(server.model_budget(g, procs), 5120 * 2**20)
+        self.assertIsNone(server.model_budget(None, []))
