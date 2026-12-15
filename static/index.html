@@ -153,7 +153,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const js=v=>esc(JSON.stringify(v));
 let HOME="";const tilde=p=>HOME&&String(p).startsWith(HOME+"/")?"~"+String(p).slice(HOME.length):p;
 const gb=b=>b==null?"":(b>=1e9?(b/1e9).toFixed(2)+" GB":(b/1e6).toFixed(0)+" MB");
-const ago=t=>{if(!t)return"—";const s=Date.now()/1000-t;return s<90?Math.round(s)+" s ago":s<5400?Math.round(s/60)+" min ago":s<172800?Math.round(s/3600)+" h ago":Math.round(s/86400)+" days ago"};
+const ago=t=>{if(!t)return"—";const s=Date.now()/1000-t;return s<5?"just now":s<90?Math.round(s)+" s ago":s<5400?Math.round(s/60)+" min ago":s<172800?Math.round(s/3600)+" h ago":Math.round(s/86400)+" days ago"};
 const toast=m=>{const t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",4000)};
 async function api(path,body){const r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
 async function doit(path,body,msg){try{await api(path,body);toast(msg||"Done");refresh()}catch(e){toast("Failed: "+e.message)}}
@@ -191,7 +191,7 @@ async function loadOverview(){
  const obtn=(L.ollama.up?["stop","restart"]:["start"]).filter(a=>oc.includes(a)).map(a=>btn("ollama",a,a[0].toUpperCase()+a.slice(1),a=="stop"?"danger":"")).join(" ");
  $("runtimes").innerHTML=rt("Ollama",L.ollama.up,`<div class="sub">${esc(L.ollama.url)} · usage proxy ${esc(L.proxy)}</div>${oc.length?"":'<div class="sub">Set MH_OLLAMA_START_CMD / _STOP_CMD / _RESTART_CMD to control it from here.</div>'}`,obtn)
   +(L.lmstudio.installed?rt("LM Studio service",L.lmstudio.up,`<div class="sub">${L.lmstudio.up?"":"Only started when you click Start or use lms."}</div>`,L.lmstudio.up?btn("lmstudio","stop","Stop","danger"):(L.lmstudio.can_start?btn("lmstudio","start","Start"):'<span class="sub">Start LM Studio on the host (not possible from inside Docker).</span>')):"");
- table($("procs"),[{h:"PID",num:1,f:r=>r.pid},{h:"Process",f:r=>esc(r.name)},{h:"GPU memory",num:1,f:r=>r.mib+" MiB"},{h:"",f:r=>r.runtime?'<span class="pill">model runtime</span>':""}],L.procs,L.gpu?"No GPU compute processes":"nvidia-smi not found: GPU figures need an NVIDIA GPU (and, in Docker, the NVIDIA container runtime)");
+ table($("procs"),[{h:"PID",num:1,f:r=>r.pid},{h:"Process",f:r=>`<span title="${esc(r.name)}">${esc(r.name.split("/").pop())}</span>`},{h:"GPU memory",num:1,f:r=>r.mib+" MiB"},{h:"",f:r=>r.runtime?'<span class="pill">model runtime</span>':""}],L.procs,L.gpu?"No GPU compute processes":"nvidia-smi not found: GPU figures need an NVIDIA GPU (and, in Docker, the NVIDIA container runtime)");
  const H=await api("/api/history?hours=24");
  $("charts").innerHTML=chart("GPU memory (GB)",H.map(h=>({ts:h.ts,v:h.vram_used/1024})),"v",(g.vram_total||4096)/1024,"GB")+chart("GPU use (%)",H,"gpu_util",100,"%")+chart("GPU temperature (°C)",H,"temp",0,"°C")+chart("RAM (GB)",H,"ram_used",L.ram.total,"GB");
  $("pulls").innerHTML=Object.entries(L.jobs).map(([m,j])=>`${esc(m)}: ${esc(j.status)} ${j.total?Math.round(j.done/j.total*100)+"%":""}`).join(" · ");
