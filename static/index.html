@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Model Hub</title>
+<meta name="description" content="See, manage and track every local AI model on this machine.">
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--line:#262b36;--text:#e6e8ee;--dim:#8b93a7;--acc:#7cc4ff;--ok:#5fd38d;--warn:#f2c14e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+header{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}
+h1{font-size:17px;margin:0}nav{display:flex;gap:4px}nav button{background:none;border:0;color:var(--dim);padding:6px 12px;border-radius:6px;cursor:pointer;font:inherit}
+nav button.on{background:var(--panel);color:var(--text)}main{padding:20px;max-width:1400px;margin:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.card h3{margin:0 0 8px;font-size:12px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.big{font-size:26px;font-weight:650}.sub{color:var(--dim);font-size:12px}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:600;cursor:pointer;white-space:nowrap}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.path{color:var(--dim);font-size:11px;word-break:break-all}
+button.b{background:#222836;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit;font-size:12px}
+button.b:hover{border-color:var(--acc)}button.danger:hover{border-color:var(--bad);color:var(--bad)}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;background:#222836;color:var(--dim)}
+.pill.ok{color:var(--ok)}.pill.bad{color:var(--bad)}.pill.warn{color:var(--warn)}
+input,select{background:#0b0d11;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
+section{display:none}section.on{display:block}h2{font-size:15px;margin:22px 0 10px}
+svg.chart{width:100%;height:120px;display:block}.banner{padding:10px 14px;border-radius:8px;margin-bottom:14px}
+.banner.warn{background:#3a2f10;border:1px solid var(--warn)}#toast{position:fixed;bottom:16px;right:16px;background:var(--panel);border:1px solid var(--line);padding:10px 14px;border-radius:8px;display:none}
+code{background:#0b0d11;padding:1px 5px;border-radius:4px;word-break:break-all}
+header,nav{flex-wrap:wrap}.card{overflow-x:auto;min-width:0}input{max-width:100%}
+@media (max-width:640px){header{gap:8px;padding:10px 12px}#stamp{margin-left:0!important;width:100%}main{padding:12px}.grid{grid-template-columns:1fr 1fr;gap:10px}.big{font-size:20px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Model Hub</h1>
+  <nav id="tabs"></nav>
+  <span class="sub" id="stamp" style="margin-left:auto"></span>
+</header>
+<main>
+<section id="overview">
+  <div class="grid" id="gauges"></div>
+  <h2>Loaded right now</h2><div class="card"><table id="loaded"></table></div>
+  <h2>Runtimes</h2><div class="grid" id="runtimes"></div>
+  <h2>GPU processes</h2><div class="card"><table id="procs"></table></div>
+  <h2>Last 24 hours</h2><div class="grid" id="charts"></div>
+</section>
+<section id="models">
+  <div class="row">
+    <input id="q" placeholder="Filter by name, kind, project…" size="32">
+    <select id="src"><option value="">All sources</option></select>
+    <button class="b" onclick="rescan()">Rescan disk</button>
+    <span class="sub" id="invstamp"></span>
+  </div>
+  <div class="row"><input id="pullName" placeholder="ollama model, e.g. qwen2.5-coder:7b"><button class="b" onclick="pull()">Pull</button><span id="pulls" class="sub"></span></div>
+  <div class="card"><table id="inv"></table></div>
+</section>
+<section id="usage">
+  <p class="sub">Calls are counted when an app talks to Ollama through the proxy <code id="proxyUrl"></code> instead of <code>127.0.0.1:11434</code>. Send an <code>X-Caller</code> header to name the app; otherwise it is detected from the calling process.</p>
+  <div class="row"><select id="days" onchange="loadUsage()"><option value="1">Last day</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select></div>
+  <h2>By model</h2><div class="card"><table id="byModel"></table></div>
+  <h2>By app</h2><div class="card"><table id="byCaller"></table></div>
+  <h2>Recent calls</h2><div class="card"><table id="recent"></table></div>
+</section>
+<section id="cleanup">
+  <p class="sub">Nothing is deleted without your click and a confirm. Files go to the system Trash (restore from Files → Trash or <code>gio trash --restore</code>); Ollama models are deleted and must be pulled again.</p>
+  <h2>Duplicates <span class="sub" id="dupSave"></span></h2><div class="card"><table id="dups"></table></div>
+  <h2>Not read for <span id="ud"></span> days</h2><div class="card"><table id="unused"></table></div>
+  <h2>Large models</h2><div class="card"><table id="large"></table></div>
+</section>
+<section id="settings">
+  <div class="card" style="max-width:640px">
+    <h3>Clean-up</h3>
+    <div class="row">"Unused" after <input id="s_days" type="number" style="width:70px"> days; "large" from <input id="s_gb" type="number" step="0.1" style="width:70px"> GB</div>
+    <button class="b" onclick="saveSettings()">Save</button>
+  </div>
+  <h2>Events</h2><div class="card"><table id="events"></table></div>
+</section>
+</main>
+<div id="toast"></div>
+<script>
+const TABS={overview:"Overview",models:"Models",usage:"Usage",cleanup:"Clean-up",settings:"Settings"};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const js=v=>esc(JSON.stringify(v));
+const gb=b=>b==null?"":(b>=1e9?(b/1e9).toFixed(2)+" GB":(b/1e6).toFixed(0)+" MB");
+const ago=t=>{if(!t)return"—";const s=Date.now()/1000-t;return s<90?Math.round(s)+" s ago":s<5400?Math.round(s/60)+" min ago":s<172800?Math.round(s/3600)+" h ago":Math.round(s/86400)+" days ago"};
+const toast=m=>{const t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",4000)};
+async function api(path,body){const r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+async function doit(path,body,msg){try{await api(path,body);toast(msg||"Done");refresh()}catch(e){toast("Failed: "+e.message)}}
+function table(el,cols,data,empty){el.innerHTML="<tr>"+cols.map(c=>`<th class="${c.num?"num":""}">${c.h}</th>`).join("")+"</tr>"+(data.length?data.map(r=>"<tr>"+cols.map(c=>`<td class="${c.num?"num":""}">${c.f(r)}</td>`).join("")+"</tr>").join(""):`<tr><td colspan="${cols.length}" class="sub">${empty||"Nothing here"}</td></tr>`)}
+let tab=location.hash.slice(1)||"overview";
+$("tabs").innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-t="${k}">${v}</button>`).join("");
+$("tabs").onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;location.hash=tab;show()}};
+function show(){document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id==tab));document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t==tab));refresh()}
+function gauge(title,val,max,unit,sub){const p=max?Math.min(100,val/max*100):0;return `<div class="card"><h3>${title}</h3><div class="big">${val==null?"—":val.toFixed?val.toFixed(unit=="%"?0:1):val}<span class="sub"> ${unit}</span></div><div class="sub">${sub||""}</div>${max?`<div class="bar"><i style="width:${p}%;background:${p>90?"var(--bad)":p>70?"var(--warn)":"var(--acc)"}"></i></div>`:""}</div>`}
+function chart(title,data,key,max,unit){if(!data.length)return `<div class="card"><h3>${title}</h3><div class="sub">collecting…</div></div>`;
+ const t0=data[0].ts,t1=data[data.length-1].ts||t0+1,mx=max||Math.max(1,...data.map(d=>d[key]||0));
+ const pts=data.map(d=>`${((d.ts-t0)/(t1-t0||1)*600).toFixed(1)},${(110-(d[key]||0)/mx*100).toFixed(1)}`).join(" ");
+ const last=data[data.length-1][key];
+ return `<div class="card"><h3>${title} <span class="sub">now ${last==null?"—":last.toFixed(1)} ${unit}, peak ${Math.max(...data.map(d=>d[key]||0)).toFixed(1)}</span></h3><svg class="chart" viewBox="0 0 600 115" preserveAspectRatio="none"><polyline fill="none" stroke="var(--acc)" stroke-width="1.5" vector-effect="non-scaling-stroke" points="${pts}"/></svg></div>`}
+async function loadOverview(){
+ const L=await api("/api/live"),g=L.gpu||{};
+
+ $("gauges").innerHTML=gauge("GPU memory",g.vram_used!=null?g.vram_used/1024:null,g.vram_total/1024,"GB",`of ${(g.vram_total/1024||0).toFixed(1)} GB · ${esc(g.name||"no NVIDIA GPU found")}`)+gauge("GPU use",g.util,100,"%")+gauge("GPU temperature",g.temp,95,"°C",g.power!=null?`${g.power.toFixed(0)} W`:"")+gauge("RAM",L.ram.used,L.ram.total,"GB",`of ${L.ram.total.toFixed(1)} GB`);
+ const loaded=[...L.ollama.loaded.map(m=>({src:"Ollama",name:m.name,vram:m.size_vram,size:m.size,exp:m.expires_at,ctx:m.context_length})),...L.lmstudio.loaded.map(m=>({src:"LM Studio",name:m.modelKey||m.identifier,size:m.sizeBytes,id:m.identifier}))];
+ table($("loaded"),[{h:"Runtime",f:r=>r.src},{h:"Model",f:r=>esc(r.name)},{h:"In GPU",num:1,f:r=>r.vram!=null?gb(r.vram)+(r.size?` (${Math.round(r.vram/r.size*100)}%)`:""):"—"},{h:"Context",num:1,f:r=>r.ctx||""},{h:"Unloads",f:r=>r.exp?new Date(r.exp).toLocaleTimeString():""},
+  {h:"",f:r=>r.src=="Ollama"?`<button class="b" onclick="doit('/api/ollama/unload',{model:${js(r.name)}},'Unloaded')">Unload</button>`:`<button class="b" onclick="doit('/api/lms/unload',{model:${js(r.id)}},'Unloaded')">Unload</button>`}],loaded,"No model is loaded");
+ const btn=(key,a,label,cls)=>`<button class="b ${cls||""}" onclick="doit('/api/runtime',{name:'${key}',action:'${a}'},'${label}')">${label}</button>`;
+ const rt=(name,up,extra,buttons)=>`<div class="card"><h3>${name}</h3><span class="pill ${up?"ok":"bad"}">${up?"running":"stopped"}</span> ${extra||""}<div class="row">${buttons}</div></div>`;
+ const oc=L.ollama.controls;
+ const obtn=(L.ollama.up?["stop","restart"]:["start"]).filter(a=>oc.includes(a)).map(a=>btn("ollama",a,a[0].toUpperCase()+a.slice(1),a=="stop"?"danger":"")).join(" ");
+ $("runtimes").innerHTML=rt("Ollama",L.ollama.up,`<div class="sub">${esc(L.ollama.url)} · usage proxy ${esc(L.proxy)}</div>${oc.length?"":'<div class="sub">Set MH_OLLAMA_START_CMD / _STOP_CMD / _RESTART_CMD to control it from here.</div>'}`,obtn)
+  +(L.lmstudio.installed?rt("LM Studio service",L.lmstudio.up,`<div class="sub">${L.lmstudio.up?"":"Only started when you click Start or use lms."}</div>`,L.lmstudio.up?btn("lmstudio","stop","Stop","danger"):btn("lmstudio","start","Start")):"");
+ table($("procs"),[{h:"PID",num:1,f:r=>r.pid},{h:"Process",f:r=>esc(r.name)},{h:"GPU memory",num:1,f:r=>r.mib+" MiB"},{h:"",f:r=>r.runtime?'<span class="pill">model runtime</span>':""}],L.procs,L.gpu?"No GPU compute processes":"nvidia-smi not found: GPU figures need an NVIDIA GPU (and, in Docker, the NVIDIA container runtime)");
+ const H=await api("/api/history?hours=24");
+ $("charts").innerHTML=chart("GPU memory (GB)",H.map(h=>({ts:h.ts,v:h.vram_used/1024})),"v",(g.vram_total||4096)/1024,"GB")+chart("GPU use (%)",H,"gpu_util",100,"%")+chart("GPU temperature (°C)",H,"temp",0,"°C")+chart("RAM (GB)",H,"ram_used",L.ram.total,"GB");
+ $("pulls").innerHTML=Object.entries(L.jobs).map(([m,j])=>`${esc(m)}: ${esc(j.status)} ${j.total?Math.round(j.done/j.total*100)+"%":""}`).join(" · ");
+ $("proxyUrl").textContent=L.proxy;
+}
+let INV={items:[]},sortKey="size",sortDir=-1;
+async function loadModels(){INV=await api("/api/inventory");const srcs=[...new Set(INV.items.map(i=>i.source))];const sel=$("src"),cur=sel.value;sel.innerHTML='<option value="">All sources</option>'+srcs.map(s=>`<option ${s==cur?"selected":""}>${esc(s)}</option>`).join("");
+ $("invstamp").textContent=INV.scanning?"scanning…":`${INV.items.length} models, ${gb(INV.items.reduce((a,i)=>a+i.size,0))} · scanned ${ago(INV.at)}`;renderInv();
+ const L=await api("/api/live");$("pulls").innerHTML=Object.entries(L.jobs).map(([m,j])=>`${esc(m)}: ${esc(j.status)} ${j.total?Math.round(j.done/j.total*100)+"%":""}`).join(" · ")}
+function renderInv(){const q=$("q").value.toLowerCase(),s=$("src").value;
+ let d=INV.items.filter(i=>(!s||i.source==s)&&(!q||[i.name,i.kind,i.project,i.path].join(" ").toLowerCase().includes(q)));
+ d.sort((a,b)=>((a[sortKey]??"")>(b[sortKey]??"")?1:-1)*sortDir);
+ table($("inv"),[{h:"Model",f:r=>`<b>${esc(r.name)}</b>${r.detail?` <span class="sub">${esc(r.detail)}</span>`:""}<div class="path">${esc(r.path)}</div>`},{h:"Source",f:r=>esc(r.source)},{h:"Kind",f:r=>esc(r.kind)},{h:"Project",f:r=>esc(r.project)},{h:"Size",num:1,f:r=>gb(r.size)},
+  {h:"Last used",f:r=>r.source=="Ollama"?(r.last_used?ago(r.last_used):'<span class="sub">no proxied calls yet</span>'):`<span title="file last-read time, approximate">${ago(r.last_read)}</span>`},
+  {h:"",f:r=>r.source=="Ollama"?`${r.loaded?'<span class="pill ok">loaded</span> ':""}<select onchange="ollamaLoad(${js(r.name)},this)"><option value="">Load…</option><option>5m</option><option>30m</option><option>2h</option><option value="-1">keep</option></select> <button class="b danger" onclick="delOllama(${js(r.name)})">Delete</button>`
+    :`<button class="b danger" onclick="trashPath(${js(r.path)})">Trash</button>`}],d,"No models match");
+ $("inv").querySelectorAll("th").forEach((th,i)=>{const k=["name","source","kind","project","size","last_read"][i];if(k)th.onclick=()=>{sortDir=sortKey==k?-sortDir:-1;sortKey=k;renderInv()}})}
+$("q").oninput=renderInv;$("src").onchange=renderInv;
+function ollamaLoad(m,sel){if(!sel.value)return;const ka=sel.value=="-1"?-1:sel.value;sel.value="";toast("Loading "+m+"…");doit("/api/ollama/load",{model:m,keep_alive:ka},"Loaded "+m)}
+function delOllama(m){if(confirm(`Delete the Ollama model ${m}? This cannot be undone: you would have to pull it again.`))doit("/api/ollama/delete",{model:m},"Deleted "+m)}
+function trashPath(p){if(confirm(`Move this to the Trash?\n\n${p}\n\nApps that use it will stop working until it is restored.`))doit("/api/files/trash",{path:p},"Moved to Trash")}
+function pull(){const m=$("pullName").value.trim();if(m)doit("/api/ollama/pull",{model:m},"Pull started: "+m)}
+function rescan(){doit("/api/inventory/scan",{},"Rescanning (takes a minute)")}
+async function loadUsage(){const U=await api("/api/usage?days="+$("days").value);
+ const cols=k=>[{h:k,f:r=>esc(r.k)},{h:"Calls",num:1,f:r=>r.n},{h:"Prompt tokens",num:1,f:r=>r.pt||0},{h:"Output tokens",num:1,f:r=>r.ct||0},{h:"Tokens/s",num:1,f:r=>r.tps?r.tps.toFixed(1):"—"},{h:"Avg time",num:1,f:r=>r.ms?(r.ms/1000).toFixed(1)+" s":"—"},{h:"Errors",num:1,f:r=>r.errors||0},{h:"Last",f:r=>ago(r.last)}];
+ table($("byModel"),cols("Model"),U.by_model,"No calls through the proxy yet");table($("byCaller"),cols("App"),U.by_caller,"No calls through the proxy yet");
+ table($("recent"),[{h:"When",f:r=>ago(r.ts)},{h:"Model",f:r=>esc(r.model)},{h:"App",f:r=>esc(r.caller)},{h:"Endpoint",f:r=>esc(r.endpoint)},{h:"Status",f:r=>`<span class="pill ${r.status<400?"ok":"bad"}">${r.status}</span>`},{h:"Tokens in/out",num:1,f:r=>`${r.prompt_tokens}/${r.completion_tokens}`},{h:"Time",num:1,f:r=>(r.duration_ms/1000).toFixed(1)+" s"},{h:"Tokens/s",num:1,f:r=>r.tps?r.tps.toFixed(1):"—"}],U.recent)}
+async function loadCleanup(){const C=await api("/api/cleanup");$("dupSave").textContent=C.duplicate_savings?`· removing copies saves ${gb(C.duplicate_savings)}`:"";$("ud").textContent=C.unused_days;
+ table($("dups"),[{h:"Copies",f:r=>r.paths.map(p=>`<div class="path">${esc(p)} <button class="b danger" onclick="trashPath(${js(p)})">Trash this copy</button></div>`).join("")},{h:"Each",num:1,f:r=>gb(r.size)},{h:"Saves",num:1,f:r=>gb(r.save)}],C.duplicates,"No identical copies found");
+ const simple=[{h:"Model",f:r=>`<b>${esc(r.name)}</b><div class="path">${esc(r.path)}</div>`},{h:"Source",f:r=>esc(r.source)},{h:"Size",num:1,f:r=>gb(r.size)},{h:"Last read",f:r=>ago(r.last_read)},{h:"",f:r=>r.source=="Ollama"?`<button class="b danger" onclick="delOllama(${js(r.name)})">Delete</button>`:`<button class="b danger" onclick="trashPath(${js(r.path)})">Trash</button>`}];
+ table($("unused"),simple,C.unused,"Everything was read recently");table($("large"),simple,C.large.sort((a,b)=>b.size-a.size))}
+async function loadSettings(){const L=await api("/api/live"),s=L.settings;$("s_days").value=s.unused_days;$("s_gb").value=s.large_gb;
+ table($("events"),[{h:"When",f:r=>ago(r.ts)},{h:"Kind",f:r=>esc(r.kind)},{h:"Detail",f:r=>esc(r.detail)}],await api("/api/events"),"No events yet")}
+function saveSettings(){doit("/api/settings",{unused_days:+$("s_days").value,large_gb:+$("s_gb").value},"Saved")}
+async function refresh(){try{await({overview:loadOverview,models:loadModels,usage:loadUsage,cleanup:loadCleanup,settings:loadSettings})[tab]();$("stamp").textContent="updated "+new Date().toLocaleTimeString()}catch(e){$("stamp").textContent="error: "+e.message}}
+show();setInterval(()=>{if(tab=="overview"||tab=="usage")refresh()},5000);
+</script>
+</body>
+</html>
