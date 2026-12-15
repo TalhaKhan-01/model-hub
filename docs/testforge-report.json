@@ -1,0 +1,184 @@
+{
+ "repo": "model-hub (this repo)",
+ "branch": "local",
+ "analyzedAt": "2026-12-14T12:25:08.957Z",
+ "codebase": {
+  "totalFiles": 10,
+  "totalLines": 1745,
+  "endpoints": 0,
+  "techStack": [],
+  "dependencies": 0,
+  "languageCoverage": {
+   "nativelyAnalyzedFiles": 3,
+   "unsupportedFiles": 0,
+   "coveragePercent": 100,
+   "unsupportedLanguages": [],
+   "skippedLargeFiles": 0,
+   "analysisTruncated": false
+  }
+ },
+ "security": {
+  "findings": 0,
+  "critical": 0,
+  "high": 0,
+  "medium": 0,
+  "low": 0,
+  "items": []
+ },
+ "unit": {
+  "coverage": 0,
+  "testFiles": 1,
+  "totalTests": 30,
+  "frameworks": [
+   "pytest"
+  ],
+  "findings": 1
+ },
+ "load": {
+  "maxUsers": 1000,
+  "rateLimiting": false,
+  "caching": false,
+  "recommendations": [
+   "Install rate limiting on all API endpoints immediately",
+   "Add Redis caching for frequently accessed data",
+   "Configure database connection pooling",
+   "Enable gzip/brotli compression for API responses",
+   "Set up a /health endpoint with dependency checks",
+   "Configure request timeouts (server + external calls)",
+   "Add request logging with correlation IDs for debugging"
+  ]
+ },
+ "accessibility": {
+  "score": 100,
+  "issues": 0,
+  "applicable": false,
+  "totalHtmlFiles": 0
+ },
+ "vision": {
+  "score": 81,
+  "summary": "Product-engineering vision signals look strong: observability + analytics + feature flags wired up.",
+  "findings": [
+   {
+    "severity": "high",
+    "title": "No observability stack detected",
+    "description": "No APM (OpenTelemetry/Datadog/NewRelic/Honeycomb) and no error tracking (Sentry/Rollbar/Bugsnag) dep detected. Without these, you can't correlate user-impacting issues with code changes.",
+    "category": "Observability",
+    "fixSuggestion": "Start with Sentry \u2014 fastest path to crash/error visibility. Add OpenTelemetry if you need full tracing. Wire up alerts to a notification channel humans actually read."
+   },
+   {
+    "severity": "medium",
+    "title": "No feature-flag platform",
+    "description": "Feature flags decouple deploy from release: kill-switch on regressions, staged rollouts to a % of users, A/B test cohorts. Releases without them are all-or-nothing.",
+    "category": "Delivery Velocity",
+    "fixSuggestion": "For early-stage: Posthog (free tier, JS-SDK-only). For larger teams: LaunchDarkly / Statsig. Even a homegrown flags table beats no kill-switch."
+   },
+   {
+    "severity": "high",
+    "title": "No product analytics dependency",
+    "description": "No Posthog / Mixpanel / Amplitude / Segment / Heap / Plausible / Fathom dep detected. Without telemetry on feature adoption + user journeys, you can't close the loop between code shipped and value delivered.",
+    "category": "Product Intelligence",
+    "fixSuggestion": "PostHog (open source, generous free tier) is the lowest-friction start. Track 3-5 key events: signup, activation, first-value-moment, retention, churn signal."
+   }
+  ]
+ },
+ "scope": {
+  "coverage": 175,
+  "documentedFeatures": 4,
+  "implementedFeatures": 7,
+  "missingFeatures": []
+ },
+ "stack": {
+  "score": 75,
+  "strengths": [
+   "Testing framework configured (test files detected)"
+  ],
+  "weaknesses": [],
+  "recommendations": [
+   "Maintain test coverage above 70%",
+   "Consider TypeScript migration",
+   "Review dependencies monthly for security updates",
+   "Set up database backup strategy",
+   "Add a runtime validation library at the request boundary"
+  ]
+ },
+ "contract": {
+  "score": 100,
+  "totalEndpoints": 0
+ },
+ "visualRegression": {
+  "score": 100,
+  "htmlFiles": 0,
+  "cssFiles": 0
+ },
+ "edgeCases": {
+  "score": 83,
+  "potentialCases": 10
+ },
+ "propertyBased": {
+  "score": 40,
+  "invariantsDetected": 0
+ },
+ "chaos": {
+  "score": 100,
+  "resilienceLevel": "High \u2014 application has graceful shutdown, error handler, and retry/timeout patterns.",
+  "findings": []
+ },
+ "mutation": {
+  "score": 75,
+  "estimatedMutationScore": 75,
+  "totalMutants": 47,
+  "killedMutants": 35
+ },
+ "predictive": {
+  "score": 100,
+  "riskLevel": "Low \u2014 no concentrated risk in any single file.",
+  "predictedFailures": 0
+ },
+ "supplyChain": {
+  "score": 100,
+  "knownVulnerable": 0
+ },
+ "nPlusOne": {
+  "score": 100,
+  "potentialNPlusOne": 0
+ },
+ "deadCode": {
+  "score": 100,
+  "unusedDeps": []
+ },
+ "license": {
+  "score": 89
+ },
+ "dora": {
+  "score": 30,
+  "deploymentFreq": "Capability: Weak \u2014 no CI workflows detected",
+  "leadTime": "Capability: Weak \u2014 no CI, manual review/test before merge",
+  "mttr": "Capability: Weak \u2014 no observability or structured logging detected",
+  "changeFailRate": "Capability: Partial \u2014 tests present, no feature-flag platform"
+ },
+ "owasp": {
+  "coverage": 80,
+  "missingCategories": [
+   "A08:2021 \u2014 Software and Data Integrity Failures",
+   "A10:2021 \u2014 Server-Side Request Forgery"
+  ]
+ },
+ "agentic": {
+  "score": 91,
+  "resilienceLevel": "Agent-Ready \u2014 Your API can handle 2000+ concurrent AI agents",
+  "maxPredictedAgents": 100,
+  "predictedBottleneck": "Database connection pool",
+  "failurePatterns": [
+   "Auth endpoint saturation: agents refreshing tokens every request = 2x load amplification"
+  ],
+  "findings": [
+   {
+    "severity": "high",
+    "title": "Auth Endpoints Not Rate Limited",
+    "description": "AI agents frequently re-authenticate (token refresh, retry on 401). Without auth rate limiting, agents can brute-force or DoS your auth system.",
+    "fixSuggestion": "Rate limit auth endpoints separately: 5 attempts/min per IP. Add account locking after 10 failures. Monitor for unusual auth patterns.",
+    "category": "Agentic Scale"
+   }
+  ]
+ }
+}

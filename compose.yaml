@@ -9,7 +9,7 @@ services:
     container_name: model-hub
     network_mode: host          # reach Ollama / LM Studio on 127.0.0.1 and serve on 127.0.0.1 only
     pid: host                   # see the host's processes (GPU process list, app names, LM Studio service)
-    user: "${MH_UID:-1000}:${MH_GID:-1000}"   # your own user, so it can read your model folders and use your Trash
+    user: "${MH_UID:?run with MH_UID=$(id -u) MH_GID=$(id -g)}:${MH_GID:?run with MH_UID=$(id -u) MH_GID=$(id -g)}"   # your own user, so it can read your model folders and use your Trash
     environment:
       HOME: ${HOME}
       MH_DATA: ${HOME}/.local/share/model-hub

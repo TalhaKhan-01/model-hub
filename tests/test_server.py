@@ -31,6 +31,10 @@ class Usage(unittest.TestCase):
         tail = b'data: {"choices":[{"delta":{"content":"a"}}]}\n\ndata: {"choices":[{"delta":{"content":"b"}}]}\n\ndata: [DONE]\n'
         self.assertEqual(server.parse_usage(tail, True)[1], 2)
 
+    def test_backend_numbers_are_sanitised(self):
+        tail = b'{"done":true,"prompt_eval_count":"<img src=x onerror=alert(1)>","eval_count":true,"eval_duration":-5}'
+        self.assertEqual(server.parse_usage(tail, True), (0, 0, None))
+
     def test_garbage_is_harmless(self):
         self.assertEqual(server.parse_usage(b'[1,2]\nnot json\n"x"', True)[:2], (0, 0))
 
@@ -162,11 +166,18 @@ class Inventory(unittest.TestCase):
         self.assertEqual(server.kind_of("x/model.gguf"), "LLM")
 
 
+def model_file(name):
+    """A sparse file big enough to be listed, then rescan so the inventory knows it."""
+    p = os.path.join(ROOT, "myproject", "weights", name)
+    with open(p, "wb") as f:
+        f.truncate(server.MIN_FILE + 1)
+    server.scan_inventory()
+    return p
+
+
 class Trash(unittest.TestCase):
     def test_trash_follows_freedesktop_spec(self):
-        p = os.path.join(ROOT, "myproject", "weights", "old.onnx")
-        with open(p, "wb") as f:
-            f.write(b"x")
+        p = model_file("old.onnx")
         moved = server.trash(p)
         self.assertFalse(os.path.exists(p))
         self.assertTrue(os.path.exists(moved[0]))
@@ -179,11 +190,27 @@ class Trash(unittest.TestCase):
 
     def test_same_name_gets_a_number(self):
         for _ in range(2):
-            p = os.path.join(ROOT, "myproject", "weights", "dup.onnx")
-            with open(p, "wb") as f:
-                f.write(b"x")
-            last = server.trash(p)[0]
+            last = server.trash(model_file("dup.onnx"))[0]
         self.assertTrue(last.endswith("dup.2.onnx"))
+
+    def test_refuses_files_the_inventory_does_not_list(self):
+        p = os.path.join(ROOT, "myproject", "notes.txt")
+        with open(p, "w") as f:
+            f.write("keep me")
+        with self.assertRaises(ValueError):
+            server.trash(p)
+        self.assertTrue(os.path.exists(p))
+
+    def test_hf_symlink_out_of_the_cache_is_not_followed(self):
+        victim = os.path.join(TMP, "thesis.pdf")
+        with open(victim, "w") as f:
+            f.write("precious")
+        snap = os.path.join(server.HF_HUB, "models--org--evil", "snapshots", "abc")
+        os.makedirs(snap, exist_ok=True)
+        os.symlink(victim, os.path.join(snap, "model.safetensors"))
+        server.scan_inventory()
+        server.trash(os.path.join(server.HF_HUB, "models--org--evil"))
+        self.assertTrue(os.path.exists(victim))
 
     def test_refuses_outside_and_excluded(self):
         outside = os.path.join(TMP, "elsewhere.onnx")
@@ -193,6 +220,79 @@ class Trash(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 server.trash(bad)
         self.assertTrue(os.path.exists(outside))
+
+
+class LiveServer(unittest.TestCase):
+    """Starts server.py for real on free ports and checks the HTTP-level guards."""
+
+    @classmethod
+    def setUpClass(cls):
+        import socket
+        import subprocess
+        import time
+        ports = []
+        for _ in range(2):
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            ports.append(s.getsockname()[1])
+            s.close()
+        cls.hub, cls.proxy = ports
+        env = dict(os.environ, MH_PORT=str(cls.hub), MH_PROXY_PORT=str(cls.proxy), MH_DATA=tempfile.mkdtemp(dir=TMP))
+        cls.p = subprocess.Popen([sys.executable, "-I", os.path.join(os.path.dirname(server.__file__), "server.py")],
+                                 env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(50):
+            try:
+                socket.create_connection(("127.0.0.1", cls.hub), 0.2).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.p.terminate()
+        cls.p.wait(5)
+
+    def req(self, port, method="GET", path="/health", headers=None, body=None):
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        c.putrequest(method, path, skip_host=bool(headers and "Host" in headers))
+        for k, v in (headers or {}).items():
+            c.putheader(k, v)
+        if body is not None:
+            c.putheader("Content-Length", str(len(body)))
+        c.endheaders(body)
+        r = c.getresponse()
+        r.read()
+        return r.status
+
+    def test_health(self):
+        self.assertEqual(self.req(self.hub), 200)
+
+    def test_dashboard_refuses_rebinding_and_cross_site(self):
+        self.assertEqual(self.req(self.hub, headers={"Host": f"evil.example:{self.hub}"}), 403)
+        self.assertEqual(self.req(self.hub, path="/api/inventory", headers={"Sec-Fetch-Site": "cross-site"}), 403)
+        self.assertEqual(self.req(self.hub, path="/api/inventory", headers={"Sec-Fetch-Site": "same-origin"}), 200)
+
+    def test_post_needs_exact_json_and_same_origin(self):
+        self.assertEqual(self.req(self.hub, "POST", "/api/tour", {"Content-Type": "text/plain;application/json"}, b"{}"), 415)
+        self.assertEqual(self.req(self.hub, "POST", "/api/tour", {"Content-Type": "application/json", "Origin": "http://evil.example"}, b"{}"), 403)
+        self.assertEqual(self.req(self.hub, "POST", "/api/tour", {"Content-Type": "application/json"}, b'{"seen": true}'), 200)
+
+    def test_proxy_guards(self):
+        self.assertEqual(self.req(self.proxy, path="/api/tags", headers={"Host": f"evil.example:{self.proxy}"}), 403)
+        self.assertEqual(self.req(self.proxy, path="/api/tags", headers={"Origin": "http://evil.example"}), 403)
+        self.assertEqual(self.req(self.proxy, "POST", "/api/generate", {"Transfer-Encoding": "chunked"}), 411)
+
+    def test_bad_lms_app_dir_refused_at_start(self):
+        import subprocess
+        for bad in ("/", "", "relative/dir"):
+            env = dict(os.environ, MH_LMS_APP_DIR=bad, MH_PORT="0")
+            r = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(server.__file__), "server.py")],
+                               env=env, capture_output=True, text=True, timeout=10)
+            if bad == "":
+                continue  # empty means "use the default"
+            self.assertNotEqual(r.returncode, 0, bad)
+            self.assertIn("MH_LMS_APP_DIR", r.stderr)
 
 
 if __name__ == "__main__":

@@ -45,6 +45,8 @@ PROXY_PORT = int(env("MH_PROXY_PORT", "8766"))
 OLLAMA = env("MH_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 LMS = os.path.expanduser(env("MH_LMS_BIN", "~/.lmstudio/bin/lms"))
 LMS_APP = env("MH_LMS_APP_DIR", "/opt/LM-Studio").rstrip("/")
+if not LMS_APP or not os.path.isabs(LMS_APP) or LMS_APP.count("/") < 2:
+    raise SystemExit("MH_LMS_APP_DIR must be an absolute folder below / (e.g. /opt/LM-Studio)")
 DATA = os.path.expanduser(env("MH_DATA", os.path.join(HERE, "data")))
 HF_HUB = os.path.expanduser(env("MH_HF_HUB", env("HF_HUB_CACHE", "~/.cache/huggingface/hub")))
 SCAN_ROOTS = _paths(env("MH_SCAN_ROOTS", os.pathsep.join([
@@ -342,6 +344,10 @@ def sampler():
                 write("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?)", (time.time(), *(
                     (g or {}).get(k) for k in ("util", "vram_used", "vram_total", "temp", "power")), r["used"], r["total"]))
                 write("DELETE FROM samples WHERE ts < ?", (time.time() - 7 * 86400,))
+                write("DELETE FROM usage WHERE ts < ?", (time.time() - 90 * 86400,))
+                write("DELETE FROM events WHERE ts < ?", (time.time() - 90 * 86400,))
+                for k in [k for k, j in jobs.items() if not j["status"].startswith(("starting", "pulling", "downloading", "verifying"))][:-20]:
+                    jobs.pop(k, None)
             guard_check(procs, g)
         except Exception as e:  # the loop must survive anything
             event("error", f"sampler: {e}")
@@ -457,6 +463,8 @@ def sha256(path):
     st = os.stat(path)
     key = (path, st.st_size, st.st_mtime)
     if key not in _hash_cache:
+        if len(_hash_cache) > 5000:
+            _hash_cache.clear()
         h = hashlib.sha256()
         with open(path, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -524,9 +532,11 @@ def trash(path):
     if not isinstance(path, str) or not path:
         raise ValueError("path required")
     real = os.path.realpath(path)
+    listed = {os.path.realpath(i["path"]) for i in inventory()["items"] if i["source"] != "Ollama"}
     allowed = [os.path.realpath(r) for r in SCAN_ROOTS + [HF_HUB]]
-    if excluded(real) or not any(real.startswith(a + "/") for a in allowed) or not os.path.exists(real):
-        raise ValueError("path is not inside a scanned model location")
+    # only a model the inventory lists, and only inside the scanned folders
+    if real not in listed or excluded(real) or not any(real.startswith(a + "/") for a in allowed) or not os.path.exists(real):
+        raise ValueError("path is not a model listed in the inventory (rescan if it is new)")
     if real.startswith(os.path.realpath(TRASH_DIR) + "/"):
         raise ValueError("already in the Trash")
     targets = [real]
@@ -534,7 +544,8 @@ def trash(path):
         models = hf_models()
         mine = set(next((m["blobs"] for m in models if os.path.realpath(m["path"]) == real), []))
         others = {b for m in models if os.path.realpath(m["path"]) != real for b in m["blobs"]}
-        targets += sorted(mine - others)
+        hub = os.path.realpath(HF_HUB) + "/"
+        targets += sorted(b for b in mine - others if b.startswith(hub))  # a symlink out of the cache is never followed
     moved = [_trash_one(t) for t in targets if os.path.exists(t)]
     event("trash", real)
     return moved
@@ -617,7 +628,12 @@ def parse_usage(body_tail, streamed):
             break
     if streamed and not ct:
         ct = sum(1 for x in lines if x.startswith("data:") and "[DONE]" not in x)  # about one token per chunk
-    return pt, ct, dur
+    return _int(pt), _int(ct), (_int(dur) or None)
+
+
+def _int(v):
+    """A backend's numbers are untrusted: anything that is not a plain non-negative number becomes 0."""
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 1e15 else 0
 
 
 def is_loopback(host):
@@ -647,6 +663,10 @@ def origin_ok(origin, port):
     return (u.hostname and is_loopback(u.hostname) and u.port == port) or u.netloc.lower() in ALLOWED_HOSTS
 
 
+HOP_BY_HOP = {"host", "connection", "keep-alive", "te", "trailer", "transfer-encoding", "upgrade", "proxy-authorization",
+              "proxy-authenticate", "proxy-connection", "x-caller", "origin"}
+
+
 class Proxy(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -655,8 +675,11 @@ class Proxy(BaseHTTPRequestHandler):
 
     def _any(self):
         # a web page elsewhere must not use the local models through the proxy
-        if not origin_ok(self.headers.get("Origin"), PROXY_PORT):
-            self.send_error(403, "cross-origin request refused")
+        if not origin_ok(self.headers.get("Origin"), PROXY_PORT) or not host_ok(self.headers.get("Host"), PROXY_PORT):
+            self.send_error(403, "cross-origin request refused (callers from containers: add their Host to MH_ALLOWED_HOSTS)")
+            return
+        if self.headers.get("Transfer-Encoding"):
+            self.send_error(411, "send a Content-Length (chunked request bodies are not supported)")
             return
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -674,7 +697,7 @@ class Proxy(BaseHTTPRequestHandler):
         u = urllib.parse.urlsplit(OLLAMA)
         conn = (http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection)(
             u.hostname, u.port, timeout=3600)
-        hdrs = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "connection", "x-caller", "origin")}
+        hdrs = {k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP}
         try:
             conn.request(self.command, self.path, body, hdrs)
             r = conn.getresponse()
@@ -836,8 +859,9 @@ def act(path, b):
         for k, v in b.items():
             if valid_setting(k, v):
                 s[k] = v
-        with open(SETTINGS_PATH, "w") as f:
+        with open(SETTINGS_PATH + ".tmp", "w") as f:
             json.dump(s, f, indent=1)
+        os.replace(SETTINGS_PATH + ".tmp", SETTINGS_PATH)
         return s
     raise LookupError(path)
 
@@ -872,6 +896,9 @@ class Hub(BaseHTTPRequestHandler):
     def do_GET(self):
         if not host_ok(self.headers.get("Host"), PORT):
             return self.send(403, {"error": "unknown Host header"})
+        if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none") or \
+                not origin_ok(self.headers.get("Origin"), PORT):
+            return self.send(403, {"error": "cross-site request refused"})
         u = urllib.parse.urlsplit(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
         try:
@@ -906,7 +933,7 @@ class Hub(BaseHTTPRequestHandler):
         # same-origin only: a web page elsewhere must not drive deletes or pulls
         if not host_ok(self.headers.get("Host"), PORT) or not origin_ok(self.headers.get("Origin"), PORT):
             return self.send(403, {"error": "cross-origin request refused"})
-        if "application/json" not in (self.headers.get("Content-Type") or ""):
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
             return self.send(415, {"error": "Content-Type must be application/json"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
