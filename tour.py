@@ -19,8 +19,8 @@ STEPS = [
      "Models that sit in memory at this moment, how much of each is on the GPU and when it unloads by itself. "
      "Unload frees the memory straight away."),
     ("overview", "#guardCard", "GPU guard",
-     "Switch it on and Model Hub unloads your models whenever a render, training run or other heavy GPU job starts, "
-     "then offers to reload them when it ends. It is off until you turn it on."),
+     "The guard unloads your models whenever a render, training run or other heavy GPU job starts. The auto-manager goes "
+     "further: it loads models on demand, makes room, unloads idle ones and brings them back after the job. Both start off."),
     ("overview", "#runtimes", "Runtimes",
      "Ollama and LM Studio: whether they run, and buttons to start or stop them where that is possible."),
     ("models", "#inv", "Every model on disk",

@@ -61,7 +61,9 @@ pre.mf{background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding
   <div id="guardBanner"></div>
   <div class="grid" id="gauges"></div>
   <h2>Loaded right now</h2><div class="card"><table id="loaded"></table></div>
-  <h2>GPU guard</h2><div class="card" id="guardCard"><div class="row" style="margin:0"><label class="switch"><input type="checkbox" id="guardQuick" onchange="setGuard(this.checked)" aria-label="GPU guard on or off"><span></span></label> <b id="guardState">Off</b> <span class="sub" id="guardWhat"></span></div></div>
+  <h2>GPU guard</h2><div class="card" id="guardCard"><div class="row" style="margin:0"><label class="switch"><input type="checkbox" id="guardQuick" onchange="setGuard(this.checked)" aria-label="GPU guard on or off"><span></span></label> <b id="guardState">Off</b> <span class="sub" id="guardWhat"></span></div>
+   <div class="row" id="autoRow"><label class="switch"><input type="checkbox" id="autoQuick" onchange="setAuto(this.checked)" aria-label="GPU auto-manager on or off"><span></span></label> <b id="autoState">Auto-manager off</b> <span class="sub" id="autoWhat"></span></div>
+   <div id="autoLog" class="sub"></div></div>
   <h2>Runtimes</h2><div class="grid" id="runtimes"></div>
   <h2>GPU processes</h2><div class="card"><table id="procs"></table></div>
   <h2>Last 24 hours</h2><div class="grid" id="charts"></div>
@@ -131,6 +133,11 @@ pre.mf{background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding
     <div class="row">Trigger names (comma-separated) <input id="g_names" size="30"></div>
     <div class="row">Or any other GPU process using at least <input id="g_mib" type="number" style="width:90px"> MiB</div>
     <div class="row">Or free GPU memory below <input id="g_free" type="number" style="width:90px"> MiB while a non-model job of 256 MiB or more runs</div>
+    <h3 style="margin-top:18px">GPU auto-manager</h3>
+    <p class="sub">When on, models load when an app calls them through the usage proxy; if one doesn't fit, the least recently used idle model is unloaded first. Idle models unload after the time below, pinned models never, and the guard above is included.</p>
+    <div class="row"><label class="switch"><input type="checkbox" id="a_on" aria-label="GPU auto-manager on or off"><span></span></label> Auto-manager on</div>
+    <div class="row">Unload a model after <input id="a_ttl" type="number" min="0" style="width:70px"> min idle (0 = never); always keep <input id="a_res" type="number" min="0" style="width:80px"> MiB of GPU memory free</div>
+    <div class="row">Pinned models (comma-separated) <input id="a_pins" size="40"></div>
     <h3 style="margin-top:18px">Clean-up</h3>
     <div class="row">"Unused" after <input id="s_days" type="number" style="width:70px"> days; "large" from <input id="s_gb" type="number" step="0.1" style="width:70px"> GB</div>
     <button class="b" onclick="saveSettings()">Save</button>
@@ -160,9 +167,15 @@ function chart(title,data,key,max,unit){if(!data.length)return `<div class="card
  const pts=data.map(d=>`${((d.ts-t0)/(t1-t0||1)*600).toFixed(1)},${(110-(d[key]||0)/mx*100).toFixed(1)}`).join(" ");
  const last=data[data.length-1][key];
  return `<div class="card"><h3>${title} <span class="sub">now ${last==null?"—":last.toFixed(1)} ${unit}, peak ${Math.max(...data.map(d=>d[key]||0)).toFixed(1)}</span></h3><svg class="chart" viewBox="0 0 600 115" preserveAspectRatio="none"><polyline fill="none" stroke="var(--acc)" stroke-width="1.5" vector-effect="non-scaling-stroke" points="${pts}"/></svg></div>`}
+function setAuto(on){doit("/api/settings",{auto_enabled:on},on?"Auto-manager on":"Auto-manager off")}
+function pin(name,on){const p=new Set(SET.auto_pins);on?p.add(name):[name,name.replace(/:latest$/,"")].forEach(x=>p.delete(x));doit("/api/settings",{auto_pins:[...p]},on?"Pinned "+name:"Unpinned "+name)}
+let SET={auto_pins:[]};
 function setGuard(on){doit("/api/settings",{guard_enabled:on},on?"GPU guard on":"GPU guard off")}
 async function loadOverview(){
- const L=await api("/api/live"),g=L.gpu||{},G=L.guard,on=L.settings.guard_enabled;
+ const L=await api("/api/live"),g=L.gpu||{},G=L.guard,on=L.settings.guard_enabled,au=L.settings.auto_enabled;SET=L.settings;
+ $("autoQuick").checked=au;$("autoState").textContent=au?"Auto-manager on":"Auto-manager off";
+ $("autoWhat").textContent=au?`Loads on demand through the proxy, makes room by unloading the least recently used idle model, unloads models idle ${L.settings.auto_ttl_min?L.settings.auto_ttl_min+" min":"never"}, keeps ${L.settings.auto_pins.length} pinned, and brings models back after a heavy GPU job (the guard is included).`:"Turn on to let Model Hub load and unload models by itself.";
+ const AE=(await api("/api/events")).filter(e=>e.kind=="auto").slice(0,4);$("autoLog").innerHTML=au&&AE.length?AE.map(e=>`${ago(e.ts)}: ${esc(e.detail)}`).join("<br>"):"";
  $("guardQuick").checked=on;$("guardState").textContent=on?(G.active?"On, holding models unloaded":"On, watching"):"Off";
  $("guardWhat").textContent=on?`Triggers: ${L.settings.guard_names.join(", ")}, any other job over ${L.settings.guard_other_mib} MiB, or less than ${L.settings.guard_free_mib} MiB free.`+(L.gpu?"":" Needs an NVIDIA GPU."):"Turn on to free GPU memory for renders and training automatically.";
  $("guardBanner").innerHTML=G.active?`<div class="banner warn"><b>GPU guard is holding models unloaded</b> because of ${esc(G.reason)} (since ${ago(G.since)}).</div>`:(G.unloaded.length?`<div class="banner warn">GPU guard unloaded ${G.unloaded.map(esc).join(", ")}. <button class="b" onclick="doit('/api/guard/reload',{},'Reloading')">Reload them</button></div>`:"");
@@ -170,7 +183,7 @@ async function loadOverview(){
  $("gauges").innerHTML=gauge("GPU memory",g.vram_used!=null?g.vram_used/1024:null,g.vram_total/1024,"GB",`of ${(g.vram_total/1024||0).toFixed(1)} GB · ${esc(g.name||"no NVIDIA GPU found")}`)+gauge("GPU use",g.util,100,"%")+gauge("GPU temperature",g.temp,95,"°C",g.power!=null?`${g.power.toFixed(0)} W`:"")+gauge("RAM",L.ram.used,L.ram.total,"GB",`of ${L.ram.total.toFixed(1)} GB`);
  const loaded=[...L.ollama.loaded.map(m=>({src:"Ollama",name:m.name,vram:m.size_vram,size:m.size,exp:m.expires_at,ctx:m.context_length})),...L.lmstudio.loaded.map(m=>({src:"LM Studio",name:m.modelKey||m.identifier,size:m.sizeBytes,id:m.identifier}))];
  table($("loaded"),[{h:"Runtime",f:r=>r.src},{h:"Model",f:r=>esc(r.name)},{h:"In GPU",num:1,f:r=>r.vram!=null?gb(r.vram)+(r.size?` (${Math.round(r.vram/r.size*100)}%)`:""):"—"},{h:"Context",num:1,f:r=>esc(r.ctx||"")},{h:"Unloads",f:r=>r.exp?new Date(r.exp).toLocaleTimeString():""},
-  {h:"",f:r=>r.src=="Ollama"?`<button class="b" onclick="doit('/api/ollama/unload',{model:${js(r.name)}},'Unloaded')">Unload</button>`:`<button class="b" onclick="doit('/api/lms/unload',{model:${js(r.id)}},'Unloaded')">Unload</button>`}],loaded,"No model is loaded");
+  {h:"",f:r=>r.src=="Ollama"?`<button class="b" onclick="doit('/api/ollama/unload',{model:${js(r.name)}},'Unloaded')">Unload</button> ${SET.auto_enabled?(SET.auto_pins.some(p=>(p.includes(":")?p:p+":latest")==r.name)?`<button class="b" onclick="pin(${js(r.name)},false)">Unpin</button>`:`<button class="b" onclick="pin(${js(r.name)},true)">Pin</button>`):""}`:`<button class="b" onclick="doit('/api/lms/unload',{model:${js(r.id)}},'Unloaded')">Unload</button>`}],loaded,"No model is loaded");
  const btn=(key,a,label,cls)=>`<button class="b ${cls||""}" onclick="doit('/api/runtime',{name:'${key}',action:'${a}'},'${label}')">${label}</button>`;
  const rt=(name,up,extra,buttons)=>`<div class="card"><h3>${name}</h3><span class="pill ${up?"ok":"bad"}">${up?"running":"stopped"}</span> ${extra||""}<div class="row">${buttons}</div></div>`;
  const oc=L.ollama.controls;
@@ -209,9 +222,9 @@ async function loadCleanup(){const C=await api("/api/cleanup");$("dupSave").text
  table($("dups"),[{h:"Copies",f:r=>r.paths.map(p=>`<div class="path">${esc(p)} <button class="b danger" onclick="trashPath(${js(p)})">Trash this copy</button></div>`).join("")},{h:"Each",num:1,f:r=>gb(r.size)},{h:"Saves",num:1,f:r=>gb(r.save)}],C.duplicates,"No identical copies found");
  const simple=[{h:"Model",f:r=>`<b>${esc(r.name)}</b><div class="path">${esc(r.path)}</div>`},{h:"Source",f:r=>esc(r.source)},{h:"Size",num:1,f:r=>gb(r.size)},{h:"Last read",f:r=>ago(r.last_read)},{h:"",f:r=>r.source=="Ollama"?`<button class="b danger" onclick="delOllama(${js(r.name)})">Delete</button>`:`<button class="b danger" onclick="trashPath(${js(r.path)})">Trash</button>`}];
  table($("unused"),simple,C.unused,"Everything was read recently");table($("large"),simple,C.large.sort((a,b)=>b.size-a.size))}
-async function loadSettings(){const L=await api("/api/live"),s=L.settings;$("g_on").checked=s.guard_enabled;$("g_names").value=s.guard_names.join(", ");$("g_mib").value=s.guard_other_mib;$("g_free").value=s.guard_free_mib;$("s_days").value=s.unused_days;$("s_gb").value=s.large_gb;
+async function loadSettings(){const L=await api("/api/live"),s=L.settings;$("g_on").checked=s.guard_enabled;$("g_names").value=s.guard_names.join(", ");$("g_mib").value=s.guard_other_mib;$("g_free").value=s.guard_free_mib;$("a_on").checked=s.auto_enabled;$("a_ttl").value=s.auto_ttl_min;$("a_res").value=s.auto_reserve_mib;$("a_pins").value=s.auto_pins.join(", ");$("s_days").value=s.unused_days;$("s_gb").value=s.large_gb;
  table($("events"),[{h:"When",f:r=>ago(r.ts)},{h:"Kind",f:r=>esc(r.kind)},{h:"Detail",f:r=>esc(r.detail)}],await api("/api/events"),"No events yet")}
-function saveSettings(){doit("/api/settings",{guard_enabled:$("g_on").checked,guard_names:$("g_names").value.split(",").map(s=>s.trim()).filter(Boolean),guard_other_mib:+$("g_mib").value,guard_free_mib:+$("g_free").value,unused_days:+$("s_days").value,large_gb:+$("s_gb").value},"Saved")}
+function saveSettings(){doit("/api/settings",{guard_enabled:$("g_on").checked,guard_names:$("g_names").value.split(",").map(s=>s.trim()).filter(Boolean),guard_other_mib:+$("g_mib").value,guard_free_mib:+$("g_free").value,auto_enabled:$("a_on").checked,auto_ttl_min:+$("a_ttl").value,auto_reserve_mib:+$("a_res").value,auto_pins:$("a_pins").value.split(",").map(s=>s.trim()).filter(Boolean),unused_days:+$("s_days").value,large_gb:+$("s_gb").value},"Saved")}
 let CFG=null,cfgT=null;
 async function loadConfigure(){
  const inv=await api("/api/inventory"),names=[...new Set(inv.items.filter(i=>i.source=="Ollama").map(i=>i.name))].sort();

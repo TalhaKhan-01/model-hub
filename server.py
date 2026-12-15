@@ -70,6 +70,10 @@ DEFAULT_SETTINGS = {
     "guard_names": ["blender"],   # a GPU process whose name contains one of these triggers it
     "guard_other_mib": 1024,      # ...or any other non-model GPU process using at least this much
     "guard_free_mib": 512,        # ...or free GPU memory below this while a non-model job (>= 256 MiB) runs
+    "auto_enabled": False,        # GPU auto-manager (includes the guard): off until switched on
+    "auto_ttl_min": 10,           # unload an Ollama model idle this long (0 = never)
+    "auto_reserve_mib": 512,      # GPU memory always left free
+    "auto_pins": [],              # models never unloaded to make room or for idleness
 }
 IGNORE_GPU = ("gnome-remote-desktop", "Xorg", "Xwayland", "gnome-shell", "kwin")
 
@@ -80,6 +84,8 @@ def valid_setting(k, v):
         return False
     if isinstance(v, bool):
         return True
+    if k == "auto_pins":
+        return len(v) <= 20 and all(isinstance(x, str) and MODEL_NAME.match(x) for x in v)
     if isinstance(v, list):
         return len(v) <= 20 and all(isinstance(x, str) and re.match(r"^[\w.\- ]{1,40}$", x) for x in v)
     return 0 <= v <= 100000
@@ -285,12 +291,13 @@ def ram():
 
 # ---------------------------------------------------------------- GPU guard (optional, off by default)
 guard = {"active": False, "since": None, "reason": "", "unloaded": [], "pid": None}
+RESTORE_AFTER = 30  # seconds the GPU must stay clear before the auto-manager reloads what the guard unloaded
 
 
 def guard_check(procs, g=None):
     """While heavy GPU work runs, keep Ollama and LM Studio models unloaded so it gets the GPU memory."""
     s = settings()
-    if not s["guard_enabled"]:
+    if not (s["guard_enabled"] or s["auto_enabled"]):
         guard.update(active=False, reason="", pid=None)
         return
     free = (g or {}).get("vram_free")  # the driver's figure: total - used overstates it
@@ -309,20 +316,118 @@ def guard_check(procs, g=None):
             guard["pid"] = p["pid"]
             break
     if hit:
-        unloaded = unload_all()  # keeps enforcing while the job runs
+        unloaded = unload_all(skip_busy=s["auto_enabled"])  # keeps enforcing while the job runs
         if not guard["active"]:
             guard.update(active=True, since=time.time(), reason=hit, unloaded=[])
             event("guard", f"triggered by {hit}")
         guard["unloaded"] = sorted(set(guard["unloaded"]) | set(unloaded))
     elif guard["active"]:
-        guard.update(active=False, reason="", pid=None)
+        guard.update(active=False, reason="", pid=None, cleared=time.time())
         event("guard", "cleared")
+    elif s["auto_enabled"] and guard["unloaded"] and time.time() - guard.get("cleared", 0) >= RESTORE_AFTER:
+        # the manager brings back what the guard took away, once the GPU has stayed clear (renders come in bursts)
+        threading.Thread(target=act, args=("/api/guard/reload", {}), daemon=True).start()
+        guard["cleared"] = float("inf")  # once
 
 
-def unload_all():
+# ---------------------------------------------------------------- GPU auto-manager (optional, off by default)
+auto = {"last_used": {}, "inflight": {}, "seen": {}, "measured": {}, "spill_warned": set()}
+_auto_lock = threading.Lock()
+
+
+def tag(name):
+    return name if ":" in name else name + ":latest"
+
+
+def pinned(name, s):
+    return tag(name) in {tag(p) for p in s["auto_pins"]}
+
+
+def need_bytes(name):
+    """GPU bytes a model takes: Ollama's own figure from its last load, else the configurator's estimate."""
+    if tag(name) in auto["measured"]:
+        return auto["measured"][tag(name)]
+    try:
+        info = ollama_base(name)
+        return configure.estimate(info["size"], info["model_info"], 2048)["total"]
+    except (OSError, ValueError):
+        return None
+
+
+def make_room(model):
+    """Before a call loads `model`: unload least-recently-used, idle, unpinned Ollama models until it fits."""
+    s = settings()
+    if not s["auto_enabled"] or not MODEL_NAME.match(model or ""):
+        return
+    loaded = ollama("/api/ps", timeout=3).get("models", [])
+    if any(m["name"] == tag(model) for m in loaded):
+        return
+    need = need_bytes(model)
+    budget = model_budget(*gpu())
+    if need is None or budget is None:
+        return
+    lms_bytes = sum(m.get("sizeBytes", 0) for m in lms_ps())  # LM Studio models count as used; they are left alone
+    free = budget - s["auto_reserve_mib"] * 2**20 - lms_bytes - sum(m.get("size_vram", 0) for m in loaded)
+    with _auto_lock:
+        idle = sorted((m for m in loaded if not auto["inflight"].get(m["name"]) and not pinned(m["name"], s)),
+                      key=lambda m: auto["last_used"].get(m["name"], auto["seen"].get(m["name"], 0)))
+    while need > free and idle:
+        m = idle.pop(0)
+        ollama("/api/generate", {"model": m["name"], "keep_alive": 0}, timeout=30)
+        free += m.get("size_vram", 0)
+        since = auto["last_used"].get(m["name"], auto["seen"].get(m["name"]))
+        event("auto", f"unloaded {m['name']} ({'idle ' + str(round((time.time() - since) / 60)) + ' min' if since else 'idle'}) "
+                      f"to fit {model} ({need / 1e9:.1f} GB)")
+    if need > free:
+        event("auto", f"{model} needs {need / 1e9:.1f} GB but {max(free, 0) / 1e9:.1f} GB is free: part of it will run from RAM")
+
+
+def auto_tick():
+    """From the sampler: learn real sizes, unload idle models, note spills."""
+    s = settings()
+    if not s["auto_enabled"]:
+        return
+    now = time.time()
+    try:
+        loaded = ollama("/api/ps", timeout=3).get("models", [])
+    except OSError:  # Ollama stopped: nothing to manage
+        return
+    names = {m["name"] for m in loaded}
+    for k in [k for k in auto["seen"] if k not in names]:
+        auto["seen"].pop(k)
+        auto["spill_warned"].discard(k)
+    for m in loaded:
+        n = m["name"]
+        auto["seen"].setdefault(n, now)
+        auto["measured"][n] = m.get("size") or auto["measured"].get(n)
+        if m.get("size") and m.get("size_vram", 0) < m["size"] * 0.99 and n not in auto["spill_warned"]:
+            auto["spill_warned"].add(n)
+            event("auto", f"{n} runs {round(m.get('size_vram', 0) / m['size'] * 100)} % on the GPU, the rest from RAM: "
+                          "a smaller context or quantization would fit (Configure tab)")
+        with _auto_lock:
+            busy = auto["inflight"].get(n)
+        last = max(auto["last_used"].get(n, 0), auto["seen"][n])
+        forever = str(m.get("expires_at", ""))[:4] > str(time.gmtime().tm_year + 50)  # loaded with keep_alive -1 on purpose
+        if s["auto_ttl_min"] and not busy and not forever and not pinned(n, s) and now - last > s["auto_ttl_min"] * 60:
+            ollama("/api/generate", {"model": n, "keep_alive": 0}, timeout=30)
+            event("auto", f"unloaded {n} (idle {round((now - last) / 60)} min)")
+
+
+def track(model, delta):
+    """Proxy bookkeeping: calls in flight and last use, per model."""
+    n = tag(model)
+    with _auto_lock:
+        auto["inflight"][n] = max(auto["inflight"].get(n, 0) + delta, 0)
+        auto["last_used"][n] = time.time()
+
+
+def unload_all(skip_busy=False):
+    """Unload every model; with skip_busy (auto-manager) a model serving a call stays until the call ends."""
     out = []
     try:
         for m in ollama("/api/ps", timeout=3).get("models", []):
+            if skip_busy and auto["inflight"].get(m["name"]):
+                continue
             ollama("/api/generate", {"model": m["name"], "keep_alive": 0}, timeout=30)
             out.append("ollama:" + m["name"])
     except OSError:
@@ -350,6 +455,7 @@ def sampler():
                 for k in [k for k, j in jobs.items() if not j["status"].startswith(("starting", "pulling", "downloading", "verifying"))][:-20]:
                     jobs.pop(k, None)
             guard_check(procs, g)
+            auto_tick()
         except Exception as e:  # the loop must survive anything
             event("error", f"sampler: {e}")
         time.sleep(5)
@@ -695,6 +801,25 @@ class Proxy(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         # look the caller up now: by the time the reply is done it may have disconnected
         who = caller_of(self.client_address[1], self.headers.get("X-Caller")) if self.command == "POST" and path in LOGGED else ""
+        model = ""
+        if self.command == "POST" and path in LOGGED:
+            try:
+                model = json.loads(body or b"{}").get("model") or ""
+            except (ValueError, AttributeError):
+                pass
+        if not (isinstance(model, str) and MODEL_NAME.match(model)):
+            return self._forward(body, t0, path, who)
+        try:
+            make_room(model)
+        except Exception as e:  # the call must go through even if the manager fails
+            event("error", f"auto-manager: {e}")
+        track(model, 1)
+        try:
+            self._forward(body, t0, path, who)
+        finally:
+            track(model, -1)
+
+    def _forward(self, body, t0, path, who):
         u = urllib.parse.urlsplit(OLLAMA)
         conn = (http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection)(
             u.hostname, u.port, timeout=3600)

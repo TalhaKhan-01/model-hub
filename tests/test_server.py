@@ -82,7 +82,7 @@ class Guards(unittest.TestCase):
 class Guard(unittest.TestCase):
     def setUp(self):
         self.real_unload = server.unload_all
-        server.unload_all = lambda: ["ollama:fake"]
+        server.unload_all = lambda skip_busy=False: ["ollama:fake"]
         server.guard.update(active=False, since=None, reason="", unloaded=[], pid=None)
 
     def tearDown(self):
@@ -365,3 +365,120 @@ class Budget(unittest.TestCase):
         procs = [{"mib": 3000, "runtime": True}, {"mib": 1024, "runtime": False}]
         self.assertEqual(server.model_budget(g, procs), 5120 * 2**20)
         self.assertIsNone(server.model_budget(None, []))
+
+
+class Auto(unittest.TestCase):
+    GB = 10**9
+
+    def setUp(self):
+        self.saved = (server.ollama, server.gpu, server.lms_ps)
+        self.unloaded, self.ps = [], []
+
+        def fake(path, body=None, method=None, timeout=10):
+            if path == "/api/ps":
+                return {"models": [m for m in self.ps if m["name"] not in self.unloaded]}
+            if path == "/api/generate" and body.get("keep_alive") == 0:
+                self.unloaded.append(body["model"])
+            return {}
+        server.ollama = fake
+        server.gpu = lambda: ({"vram_total": 6 * 1024}, [])  # 6 GiB, nothing else on the GPU
+        server.lms_ps = lambda: []
+        server.auto.update(last_used={}, inflight={}, seen={}, measured={"b:latest": 4 * self.GB}, spill_warned=set())
+        server.act("/api/settings", {"auto_enabled": True, "auto_ttl_min": 10, "auto_reserve_mib": 512, "auto_pins": []})
+
+    def tearDown(self):
+        server.ollama, server.gpu, server.lms_ps = self.saved
+        server.act("/api/settings", {"auto_enabled": False, "auto_pins": []})
+
+    def loaded(self, *names):
+        self.ps = [{"name": n, "size": 4 * self.GB, "size_vram": 4 * self.GB, "expires_at": "2026-12-15T12:00:00Z"} for n in names]
+
+    def test_off_does_nothing(self):
+        server.act("/api/settings", {"auto_enabled": False})
+        self.loaded("a:latest")
+        server.make_room("b")
+        self.assertEqual(self.unloaded, [])
+
+    def test_evicts_least_recently_used_idle_model_to_fit(self):
+        self.loaded("a:latest", "c:latest")
+        server.auto["last_used"].update({"a:latest": 100.0, "c:latest": 200.0})
+        server.make_room("b")  # 8 GB loaded on a 6 GiB budget: a (older) goes first; then 4 + 4 still > budget, so c too
+        self.assertEqual(self.unloaded, ["a:latest", "c:latest"])
+
+    def test_busy_and_pinned_models_stay(self):
+        self.loaded("a:latest", "c:latest")
+        server.track("a", 1)
+        server.act("/api/settings", {"auto_pins": ["c"]})
+        server.make_room("b")
+        self.assertEqual(self.unloaded, [])
+        server.track("a", -1)
+        self.assertEqual(server.auto["inflight"]["a:latest"], 0)
+
+    def test_already_loaded_needs_nothing(self):
+        self.loaded("b:latest", "a:latest")
+        server.make_room("b")
+        self.assertEqual(self.unloaded, [])
+
+    def test_idle_ttl_unloads_but_not_pinned_or_forever(self):
+        self.loaded("old:latest", "pin:latest", "keep:latest")
+        self.ps[2]["expires_at"] = "2318-01-01T00:00:00Z"
+        server.act("/api/settings", {"auto_pins": ["pin"]})
+        server.auto["seen"].update({n: 0.0 for n in ("old:latest", "pin:latest", "keep:latest")})
+        server.auto_tick()
+        self.assertEqual(self.unloaded, ["old:latest"])
+
+    def test_spill_is_reported_once(self):
+        self.ps = [{"name": "big:latest", "size": 8 * self.GB, "size_vram": 4 * self.GB, "expires_at": ""}]
+        server.auto_tick()
+        server.auto_tick()
+        spills = [r for r in server.rows("SELECT * FROM events WHERE kind='auto'") if "big:latest runs 50 %" in r["detail"]]
+        self.assertEqual(len(spills), 1)
+        self.assertEqual(server.auto["measured"]["big:latest"], 8 * self.GB)
+
+    def test_pins_setting_is_validated(self):
+        self.assertTrue(server.valid_setting("auto_pins", ["qwen2.5-coder:7b", "hf.co/x/y:Q4_K_M"]))
+        self.assertFalse(server.valid_setting("auto_pins", ["-rm"]))
+
+
+class AutoGuard(unittest.TestCase):
+    def setUp(self):
+        self.saved = (server.ollama, server.lms_ps, server.act)
+        self.unloaded, self.reloads = [], []
+
+        def fake(path, body=None, method=None, timeout=10):
+            if path == "/api/ps":
+                return {"models": [{"name": "busy:latest"}, {"name": "idle:latest"}]}
+            if path == "/api/generate" and body.get("keep_alive") == 0:
+                self.unloaded.append(body["model"])
+            return {}
+        server.ollama, server.lms_ps = fake, lambda: []
+        server.auto["inflight"] = {"busy:latest": 1}
+        server.guard.update(active=False, since=None, reason="", unloaded=[], pid=None, cleared=0)
+        self.saved_settings = server.settings
+        server.settings = lambda: dict(server.DEFAULT_SETTINGS, auto_enabled=True)
+
+    def tearDown(self):
+        server.ollama, server.lms_ps, server.act = self.saved
+        server.settings = self.saved_settings
+        server.auto["inflight"] = {}
+
+    def test_guard_in_auto_mode_leaves_a_busy_model_alone(self):
+        self.assertEqual(server.unload_all(skip_busy=True), ["ollama:idle:latest"])
+        self.assertEqual(self.unloaded, ["idle:latest"])
+
+    def test_restore_waits_until_the_gpu_stayed_clear(self):
+        job = [{"pid": 9, "name": "/opt/blender/blender", "mib": 3000, "runtime": False}]
+        server.act = lambda path, b: self.reloads.append(path)
+        server.guard_check(job)
+        self.assertTrue(server.guard["active"])
+        server.guard_check([])            # job ended: cleared, but not restored yet
+        server.guard_check([])
+        self.assertEqual(self.reloads, [])
+        server.guard["cleared"] -= server.RESTORE_AFTER
+        server.guard_check([])
+        import time as t
+        t.sleep(0.1)                      # the reload runs in a thread
+        self.assertEqual(self.reloads, ["/api/guard/reload"])
+        server.guard_check([])
+        t.sleep(0.1)
+        self.assertEqual(self.reloads, ["/api/guard/reload"])  # only once
