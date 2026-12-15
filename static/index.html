@@ -151,6 +151,7 @@ const TABS={overview:"Overview",models:"Models",configure:"Configure",usage:"Usa
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const js=v=>esc(JSON.stringify(v));
+let HOME="";const tilde=p=>HOME&&String(p).startsWith(HOME+"/")?"~"+String(p).slice(HOME.length):p;
 const gb=b=>b==null?"":(b>=1e9?(b/1e9).toFixed(2)+" GB":(b/1e6).toFixed(0)+" MB");
 const ago=t=>{if(!t)return"—";const s=Date.now()/1000-t;return s<90?Math.round(s)+" s ago":s<5400?Math.round(s/60)+" min ago":s<172800?Math.round(s/3600)+" h ago":Math.round(s/86400)+" days ago"};
 const toast=m=>{const t=$("toast");t.textContent=m;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",4000)};
@@ -197,13 +198,13 @@ async function loadOverview(){
  $("proxyUrl").textContent=L.proxy;
 }
 let INV={items:[]},sortKey="size",sortDir=-1;
-async function loadModels(){INV=await api("/api/inventory");const srcs=[...new Set(INV.items.map(i=>i.source))];const sel=$("src"),cur=sel.value;sel.innerHTML='<option value="">All sources</option>'+srcs.map(s=>`<option ${s==cur?"selected":""}>${esc(s)}</option>`).join("");
+async function loadModels(){INV=await api("/api/inventory");HOME=INV.home||"";const srcs=[...new Set(INV.items.map(i=>i.source))];const sel=$("src"),cur=sel.value;sel.innerHTML='<option value="">All sources</option>'+srcs.map(s=>`<option ${s==cur?"selected":""}>${esc(s)}</option>`).join("");
  $("invstamp").textContent=INV.scanning?"scanning…":`${INV.items.length} models, ${gb(INV.items.reduce((a,i)=>a+i.size,0))} · scanned ${ago(INV.at)}`;renderInv();
  const L=await api("/api/live");$("pulls").innerHTML=Object.entries(L.jobs).map(([m,j])=>`${esc(m)}: ${esc(j.status)} ${j.total?Math.round(j.done/j.total*100)+"%":""}`).join(" · ")}
 function renderInv(){const q=$("q").value.toLowerCase(),s=$("src").value;
  let d=INV.items.filter(i=>(!s||i.source==s)&&(!q||[i.name,i.kind,i.project,i.path].join(" ").toLowerCase().includes(q)));
  d.sort((a,b)=>((a[sortKey]??"")>(b[sortKey]??"")?1:-1)*sortDir);
- table($("inv"),[{h:"Model",f:r=>`<b>${esc(r.name)}</b>${r.detail?` <span class="sub">${esc(r.detail)}</span>`:""}<div class="path">${esc(r.path)}</div>`},{h:"Source",f:r=>esc(r.source)},{h:"Kind",f:r=>esc(r.kind)},{h:"Project",f:r=>esc(r.project)},{h:"Size",num:1,f:r=>gb(r.size)},
+ table($("inv"),[{h:"Model",f:r=>`<b>${esc(r.name)}</b>${r.detail?` <span class="sub">${esc(r.detail)}</span>`:""}<div class="path">${esc(tilde(r.path))}</div>`},{h:"Source",f:r=>esc(r.source)},{h:"Kind",f:r=>esc(r.kind)},{h:"Project",f:r=>esc(r.project)},{h:"Size",num:1,f:r=>gb(r.size)},
   {h:"Last used",f:r=>r.source=="Ollama"?(r.last_used?ago(r.last_used):'<span class="sub">no proxied calls yet</span>'):`<span title="file last-read time, approximate">${ago(r.last_read)}</span>`},
   {h:"",f:r=>r.source=="Ollama"?`${r.loaded?'<span class="pill ok">loaded</span> ':""}<select onchange="ollamaLoad(${js(r.name)},this)"><option value="">Load…</option><option>5m</option><option>30m</option><option>2h</option><option value="-1">keep</option></select> <button class="b danger" onclick="delOllama(${js(r.name)})">Delete</button>`
     :`<button class="b danger" onclick="trashPath(${js(r.path)})">Trash</button>`}],d,"No models match");
@@ -219,8 +220,8 @@ async function loadUsage(){const U=await api("/api/usage?days="+$("days").value)
  table($("byModel"),cols("Model"),U.by_model,"No calls through the proxy yet");table($("byCaller"),cols("App"),U.by_caller,"No calls through the proxy yet");
  table($("recent"),[{h:"When",f:r=>ago(r.ts)},{h:"Model",f:r=>esc(r.model)},{h:"App",f:r=>esc(r.caller)},{h:"Endpoint",f:r=>esc(r.endpoint)},{h:"Status",f:r=>`<span class="pill ${r.status<400?"ok":"bad"}">${r.status}</span>`},{h:"Tokens in/out",num:1,f:r=>`${esc(r.prompt_tokens)}/${esc(r.completion_tokens)}`},{h:"Time",num:1,f:r=>(r.duration_ms/1000).toFixed(1)+" s"},{h:"Tokens/s",num:1,f:r=>r.tps?r.tps.toFixed(1):"—"}],U.recent)}
 async function loadCleanup(){const C=await api("/api/cleanup");$("dupSave").textContent=C.duplicate_savings?`· removing copies saves ${gb(C.duplicate_savings)}`:"";$("ud").textContent=C.unused_days;
- table($("dups"),[{h:"Copies",f:r=>r.paths.map(p=>`<div class="path">${esc(p)} <button class="b danger" onclick="trashPath(${js(p)})">Trash this copy</button></div>`).join("")},{h:"Each",num:1,f:r=>gb(r.size)},{h:"Saves",num:1,f:r=>gb(r.save)}],C.duplicates,"No identical copies found");
- const simple=[{h:"Model",f:r=>`<b>${esc(r.name)}</b><div class="path">${esc(r.path)}</div>`},{h:"Source",f:r=>esc(r.source)},{h:"Size",num:1,f:r=>gb(r.size)},{h:"Last read",f:r=>ago(r.last_read)},{h:"",f:r=>r.source=="Ollama"?`<button class="b danger" onclick="delOllama(${js(r.name)})">Delete</button>`:`<button class="b danger" onclick="trashPath(${js(r.path)})">Trash</button>`}];
+ table($("dups"),[{h:"Copies",f:r=>r.paths.map(p=>`<div class="path">${esc(tilde(p))} <button class="b danger" onclick="trashPath(${js(p)})">Trash this copy</button></div>`).join("")},{h:"Each",num:1,f:r=>gb(r.size)},{h:"Saves",num:1,f:r=>gb(r.save)}],C.duplicates,"No identical copies found");
+ const simple=[{h:"Model",f:r=>`<b>${esc(r.name)}</b><div class="path">${esc(tilde(r.path))}</div>`},{h:"Source",f:r=>esc(r.source)},{h:"Size",num:1,f:r=>gb(r.size)},{h:"Last read",f:r=>ago(r.last_read)},{h:"",f:r=>r.source=="Ollama"?`<button class="b danger" onclick="delOllama(${js(r.name)})">Delete</button>`:`<button class="b danger" onclick="trashPath(${js(r.path)})">Trash</button>`}];
  table($("unused"),simple,C.unused,"Everything was read recently");table($("large"),simple,C.large.sort((a,b)=>b.size-a.size))}
 async function loadSettings(){const L=await api("/api/live"),s=L.settings;$("g_on").checked=s.guard_enabled;$("g_names").value=s.guard_names.join(", ");$("g_mib").value=s.guard_other_mib;$("g_free").value=s.guard_free_mib;$("a_on").checked=s.auto_enabled;$("a_ttl").value=s.auto_ttl_min;$("a_res").value=s.auto_reserve_mib;$("a_pins").value=s.auto_pins.join(", ");$("s_days").value=s.unused_days;$("s_gb").value=s.large_gb;
  table($("events"),[{h:"When",f:r=>ago(r.ts)},{h:"Kind",f:r=>esc(r.kind)},{h:"Detail",f:r=>esc(r.detail)}],await api("/api/events"),"No events yet")}
@@ -283,6 +284,7 @@ function tourStep(){const s=TOUR[ti];if(tab!=s.tab){tab=s.tab;location.hash=tab;
   $("tourNext").focus()},80)}
 document.addEventListener("keydown",e=>{if(TOUR&&e.key=="Escape")tourEnd()});
 api("/api/tour").then(t=>{if(!t.seen)startTour()}).catch(()=>{});
+api("/api/inventory").then(i=>{HOME=i.home||"";if(tab=="cleanup")refresh()}).catch(()=>{});
 show();setInterval(()=>{if(tab=="overview"||tab=="usage")refresh()},5000);
 </script>
 </body>

@@ -102,7 +102,7 @@ MODEL_NAME = re.compile(r"^[A-Za-z0-9_][\w.\-/:@]{0,199}$")  # never starts with
 KINDS = [  # (keyword in path/name, kind)
     ("kokoro", "text-to-speech"), ("piper", "text-to-speech"), ("tts", "text-to-speech"),
     ("whisper", "speech-to-text"), ("parakeet", "speech-to-text"), ("asr", "speech-to-text"),
-    ("embed", "embedding"), ("clip", "vision-text embedding"), ("clap", "audio-text embedding"),
+    ("embed", "embedding"), ("bge-", "embedding"), ("e5-", "embedding"), ("clip", "vision-text embedding"), ("clap", "audio-text embedding"),
     ("esrgan", "upscaler"), ("realplksr", "upscaler"), ("swinir", "upscaler"), ("bsrgan", "upscaler"),
     ("dat_", "upscaler"), ("hat_", "upscaler"), ("drunet", "restoration"), ("fbcnn", "restoration"),
     ("eres2net", "speaker recognition"), ("3dspeaker", "speaker recognition"),
@@ -557,6 +557,7 @@ def inventory():
             inv = json.load(f)
     except (OSError, ValueError):
         inv = {"at": None, "items": []}
+    inv["home"] = os.path.expanduser("~")  # the page shows it as ~, so screenshots don't carry a user name
     last = {r["model"]: r["ts"] for r in rows("SELECT model, MAX(ts) ts FROM usage GROUP BY model")}
     for it in inv["items"]:
         it.pop("blobs", None)

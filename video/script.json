@@ -1,0 +1,18 @@
+{
+ "provider": "kokoro",
+ "voice": "af_heart",
+ "speed": 0.85,
+ "pad": 0.7,
+ "scenes": [
+  {"id": "intro", "say": "Here's the thing about local A.I. models. They pile up, they fight over your G.P.U., and you lose track of them.", "caption": "Local AI models pile up, fight over your GPU, and get lost."},
+  {"id": "overview", "say": "Model Hub puts it all on one page. Live G.P.U. memory, temperature and RAM, and what's loaded right now.", "caption": "One page: live GPU, RAM, and what's loaded right now."},
+  {"id": "models", "say": "Every model on your disk shows up here. Ollama, L.M. Studio, the Hugging Face cache, and the files inside your projects.", "caption": "Every model on disk: Ollama, LM Studio, Hugging Face, your project folders."},
+  {"id": "configure", "say": "Want your own version of a model? Pick a preset, set the context length, and give it a system prompt.", "caption": "Configure: your own variant, from a preset."},
+  {"id": "fit", "say": "Before you create it, it tells you if it'll fit on your G.P.U. On this four gig laptop, it won't. Now you know why it's slow.", "caption": "It tells you whether it fits on your GPU, before you create it."},
+  {"id": "try", "say": "Save it under a name, and try it straight away. You get the answer, the speed, and how much of it ran on the G.P.U.", "caption": "Create it, then try it: answer, tokens per second, GPU share."},
+  {"id": "usage", "say": "Point your apps at the usage proxy, and every call is counted. Which app used which model, and how fast.", "caption": "Usage: every call, by app and by model."},
+  {"id": "auto", "say": "Switch on the auto-manager, and it loads models when they're needed, and unloads the ones nobody's using.", "caption": "Auto-manager: loads models on demand, unloads idle ones."},
+  {"id": "cleanup", "say": "And when your disk fills up, clean-up finds the duplicate copies, and the models nobody has opened in months.", "caption": "Clean-up: duplicates, and models unused for months."},
+  {"id": "outro", "say": "It's free, it's open source, and it runs on your own machine. Have a look.", "caption": "Free, open source, runs on your machine. github.com/TalhaKhan-01/model-hub"}
+ ]
+}

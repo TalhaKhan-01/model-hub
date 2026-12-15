@@ -4,3 +4,6 @@ __pycache__/
 site/node_modules/
 site/dist/
 .env
+video/node_modules/
+video/frames/
+video/build/

@@ -1,0 +1,13 @@
+{
+  "name": "model-hub-video",
+  "private": true,
+  "type": "module",
+  "description": "Records the narrated hero video of the site (deterministic 60 fps capture of the running app).",
+  "scripts": {
+    "record": "node record.mjs",
+    "mix": "node mix.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

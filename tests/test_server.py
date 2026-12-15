@@ -482,3 +482,8 @@ class AutoGuard(unittest.TestCase):
         server.guard_check([])
         t.sleep(0.1)
         self.assertEqual(self.reloads, ["/api/guard/reload"])  # only once
+
+
+class Home(unittest.TestCase):
+    def test_inventory_names_the_home_folder_for_display(self):
+        self.assertEqual(server.inventory()["home"], os.path.expanduser("~"))
