@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,7 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tour  # noqa: E402
 import configure  # noqa: E402
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.abspath(__file__))
 env = os.environ.get
@@ -914,9 +915,68 @@ def usage_summary(days):
 
 
 # ---------------------------------------------------------------- configurator (Ollama variants)
+def configure_bases():
+    """Every downloaded model for the Base list: Ollama models and GGUF files can be picked, the rest say why not."""
+    out = []
+    for it in inventory()["items"]:
+        why = configure.base_reason(it)
+        out.append({"value": it["name"] if it["source"] == "Ollama" else "file:" + it["path"], "label": it["name"],
+                    "source": it["source"], "kind": it.get("kind"), "size": it.get("size"), "ok": why is None, "why": why})
+    return sorted(out, key=lambda b: (not b["ok"], b["source"] != "Ollama", b["source"], b["label"].lower()))
+
+
+def resolve_base(value):
+    """(name or GGUF path, is_file). A file must be a usable GGUF the inventory found: never an arbitrary path."""
+    if isinstance(value, str) and value.startswith("file:"):
+        path = value[5:]
+        it = next((i for i in inventory()["items"] if i["source"] != "Ollama" and i["path"] == path), None)
+        if not it or configure.base_reason(it) or not os.path.isfile(path):
+            raise ValueError("not a GGUF file from the inventory")
+        return path, True
+    return check_model(value), False
+
+
+_digests = {}
+
+
+def gguf_digest(path):
+    """sha256 of a GGUF file, cached by (path, size, mtime): hashing a few GB takes a while."""
+    st = os.stat(path)
+    key = (path, st.st_size, st.st_mtime)
+    if key not in _digests:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        _digests[key] = "sha256:" + h.hexdigest()
+    return _digests[key]
+
+
+def ollama_import(path):
+    """Upload a GGUF file to Ollama as a blob (skipped if Ollama has it already); returns its digest."""
+    d = gguf_digest(path)
+    try:
+        urllib.request.urlopen(urllib.request.Request(OLLAMA + "/api/blobs/" + d, method="HEAD"), timeout=10)  # nosec B310
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        with open(path, "rb") as f:
+            req = urllib.request.Request(OLLAMA + "/api/blobs/" + d, f, {"Content-Length": str(os.path.getsize(path))}, method="POST")
+            urllib.request.urlopen(req, timeout=3600).close()  # nosec B310
+    return d
+
+
 def ollama_base(model):
-    """Size, details and architecture numbers of an installed Ollama model, for the Configure tab."""
-    m = check_model(model)
+    """Size, details and architecture numbers of a base (installed Ollama model or GGUF file), for the Configure tab."""
+    m, is_file = resolve_base(model)
+    if is_file:
+        with open(m, "rb") as f:
+            info = configure.gguf_info(f)
+        a = configure.arch_numbers(info)
+        return {"model": m, "size": os.path.getsize(m), "file": True,
+                "details": {"format": "gguf", "family": info.get("general.architecture", ""), "parameter_size": info.get("general.size_label", "")},
+                "capabilities": [], "license": str(info.get("general.license") or ""), "parameters": "", "system": "",
+                "native_ctx": a[3] if a else None, "model_info": info}
     tags = {t["name"]: t for t in ollama("/api/tags", timeout=5).get("models", [])}
     if m not in tags:
         raise ValueError("not an installed Ollama model")
@@ -931,7 +991,7 @@ def ollama_base(model):
 
 def configure_request(b):
     """Validated (base, params, system, template, cache) from a Configure tab request."""
-    base = check_model(b.get("base"))
+    base, _ = resolve_base(b.get("base"))
     params = configure.check_params(b.get("parameters") or {})
     system = configure.check_text("system", b.get("system"), configure.MAX_SYSTEM)
     template = configure.check_text("template", b.get("template"), configure.MAX_TEMPLATE)
@@ -951,7 +1011,7 @@ def model_budget(g, procs):
 
 def configure_preview(b):
     base, params, system, template, cache = configure_request(b)
-    info = ollama_base(base)
+    info = ollama_base(b.get("base"))  # the raw value: a resolved file path is not a model name
     g, procs = gpu()
     free = model_budget(g, procs)
     ctx = params.get("num_ctx") or 2048  # shortcut: assumes Ollama's 2048 default when unset; newer Ollama may size it from VRAM
@@ -1017,19 +1077,24 @@ def act(path, b):
         return configure_preview(b)
     if path == "/api/configure/create":
         base, params, system, template, _ = configure_request(b)
+        is_file = base.startswith("/")
         name = check_model(b.get("name"))
         tag = lambda n: n if ":" in n else n + ":latest"  # noqa: E731
-        if tag(name) == tag(base):
+        if not is_file and tag(name) == tag(base):
             raise ValueError("pick a new name: the variant must not replace its base model")
         if tag(name) in {t["name"] for t in ollama("/api/tags", timeout=5).get("models", [])} and b.get("replace") is not True:
             raise ValueError(f"{name} already exists (tick Replace to overwrite it)")
-        req = {"model": name, "from": base, "stream": False, "parameters": params}
+        req = {"model": name, "stream": False, "parameters": params}
+        if is_file:  # Ollama copies the file into its store: about its size again on disk
+            req["files"] = {os.path.basename(base): ollama_import(base)}
+        else:
+            req["from"] = base
         if system:
             req["system"] = system
         if template:
             req["template"] = template
         ollama("/api/create", req, timeout=600)
-        event("create", f"{name} from {base}")
+        event("create", f"{name} from {os.path.basename(base) if is_file else base}")
         threading.Thread(target=scan_inventory, daemon=True).start()
         return {"created": name}
     if path == "/api/configure/try":
@@ -1117,6 +1182,9 @@ class Hub(BaseHTTPRequestHandler):
             if u.path in ("/", "/index.html"):
                 with open(os.path.join(HERE, "static", "index.html"), "rb") as f:
                     return self.send(200, f.read(), "text/html; charset=utf-8")
+            if u.path in ("/fonts/familjen-grotesk.woff2", "/fonts/jetbrains-mono.woff2"):  # fixed list: no path from the URL
+                with open(os.path.join(HERE, "static", u.path.lstrip("/")), "rb") as f:
+                    return self.send(200, f.read(), "font/woff2")
             if u.path == "/api/live":
                 return self.send(200, live())
             if u.path == "/api/history":
@@ -1135,6 +1203,8 @@ class Hub(BaseHTTPRequestHandler):
             if u.path == "/api/configure":
                 return self.send(200, {"params": {k: v[1:] for k, v in configure.PARAMS.items()},
                                        "presets": configure.PRESETS, "caches": list(configure.KV_BYTES)})
+            if u.path == "/api/configure/bases":
+                return self.send(200, configure_bases())
             if u.path == "/api/configure/base":
                 return self.send(200, ollama_base(q.get("model")))
             if u.path == "/health":

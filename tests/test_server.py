@@ -500,3 +500,79 @@ class AutoGuard(unittest.TestCase):
 class Home(unittest.TestCase):
     def test_inventory_names_the_home_folder_for_display(self):
         self.assertEqual(server.inventory()["home"], os.path.expanduser("~"))
+
+
+def tiny_gguf(path):
+    """A minimal GGUF v3 header: a few scalars, one string and one string array (like a tokenizer vocab)."""
+    import struct
+    s = lambda t: struct.pack("<Q", len(t)) + t.encode()  # noqa: E731
+    kv = [("general.architecture", 8, s("qwen2")), ("qwen2.block_count", 4, struct.pack("<I", 28)),
+          ("qwen2.attention.head_count", 4, struct.pack("<I", 28)), ("qwen2.attention.head_count_kv", 4, struct.pack("<I", 4)),
+          ("qwen2.embedding_length", 4, struct.pack("<I", 3584)), ("qwen2.context_length", 4, struct.pack("<I", 32768)),
+          ("tokenizer.ggml.tokens", 9, struct.pack("<IQ", 8, 2) + s("a") + s("bc")),
+          ("tokenizer.ggml.scores", 9, struct.pack("<IQ", 6, 2) + struct.pack("<ff", 0.5, 0.25))]
+    with open(path, "wb") as f:
+        f.write(b"GGUF" + struct.pack("<IQQ", 3, 0, len(kv)))
+        for k, t, v in kv:
+            f.write(s(k) + struct.pack("<I", t) + v)
+        f.write(b"\0" * 64)
+
+
+class GGUFBase(unittest.TestCase):
+    def setUp(self):
+        self.path = os.path.join(TMP, "models", "tiny-q4.gguf")
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        tiny_gguf(self.path)
+        self.real = server.ollama, server.inventory, server.ollama_import
+        self.calls = []
+        server.ollama = lambda path, body=None, method=None, timeout=10: self.calls.append((path, body)) or {}
+        server.inventory = lambda: {"items": [
+            {"source": "LM Studio", "name": "tiny-q4.gguf", "kind": "LLM", "size": 10, "path": self.path},
+            {"source": "File", "name": "mmproj-x.gguf", "kind": "LLM", "size": 5, "path": "/m/mmproj-x.gguf"},
+            {"source": "Hugging Face", "name": "Systran/faster-whisper", "kind": "speech-to-text", "size": 9, "path": "/hf/w"},
+            {"source": "File", "name": "voice.onnx", "kind": "text-to-speech", "size": 3, "path": "/m/voice.onnx"},
+            {"source": "Ollama", "name": "qwen2.5-coder:7b", "kind": "LLM", "size": 4, "path": "Ollama model store"}]}
+        server.ollama_import = lambda p: "sha256:" + "0" * 64
+
+    def tearDown(self):
+        server.ollama, server.inventory, server.ollama_import = self.real
+
+    def test_header_gives_the_numbers_the_memory_estimate_needs(self):
+        with open(self.path, "rb") as f:
+            info = server.configure.gguf_info(f)
+        self.assertEqual(server.configure.arch_numbers(info), (28, 4, 128, 32768))
+        self.assertNotIn("tokenizer.ggml.tokens", info)
+        with self.assertRaises(ValueError), open(__file__, "rb") as f:
+            server.configure.gguf_info(f)
+
+    def test_every_model_is_listed_and_only_usable_ones_can_be_picked(self):
+        b = {x["label"]: x for x in server.configure_bases()}
+        self.assertEqual(len(b), 5)
+        self.assertEqual([x["label"] for x in server.configure_bases()][:2], ["qwen2.5-coder:7b", "tiny-q4.gguf"])
+        self.assertTrue(b["tiny-q4.gguf"]["ok"])
+        self.assertEqual(b["tiny-q4.gguf"]["value"], "file:" + self.path)
+        for name in ("mmproj-x.gguf", "Systran/faster-whisper", "voice.onnx"):
+            self.assertFalse(b[name]["ok"])
+            self.assertTrue(b[name]["why"])
+
+    def test_a_file_base_must_be_an_inventory_gguf(self):
+        self.assertEqual(server.resolve_base("file:" + self.path), (self.path, True))
+        for bad in ("file:/etc/passwd", "file:/m/voice.onnx", "file:/m/mmproj-x.gguf", "file:" + self.path + "x"):
+            with self.assertRaises(ValueError):
+                server.resolve_base(bad)
+
+    def test_create_from_gguf_imports_the_file(self):
+        server.act("/api/configure/create", {"base": "file:" + self.path, "name": "tiny-chat", "parameters": {"num_ctx": 4096}})
+        self.assertIn(("/api/create", {"model": "tiny-chat", "stream": False, "parameters": {"num_ctx": 4096},
+                                       "files": {"tiny-q4.gguf": "sha256:" + "0" * 64}}), self.calls)
+        pv = server.configure_preview({"base": "file:" + self.path, "parameters": {"num_ctx": 4096}})
+        self.assertTrue(pv["modelfile"].startswith("FROM " + self.path))
+        self.assertEqual(pv["native_ctx"], 32768)
+        p = server.ollama_base("file:" + self.path)
+        self.assertTrue(p["file"])
+        self.assertEqual(p["native_ctx"], 32768)
+
+    def test_digest_is_the_files_sha256(self):
+        import hashlib
+        with open(self.path, "rb") as f:
+            self.assertEqual(server.gguf_digest(self.path), "sha256:" + hashlib.sha256(f.read()).hexdigest())

@@ -6,11 +6,15 @@
 <title>Model Hub</title>
 <meta name="description" content="See, manage and track every local AI model on this machine.">
 <style>
-:root{--bg:#0f1115;--panel:#171a21;--line:#262b36;--text:#e6e8ee;--dim:#8b93a7;--acc:#7cc4ff;--ok:#5fd38d;--warn:#f2c14e;--bad:#ff6b6b}
-*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+@font-face{font-family:"Familjen Grotesk";src:url(/fonts/familjen-grotesk.woff2) format("woff2");font-weight:400 700;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(/fonts/jetbrains-mono.woff2) format("woff2");font-weight:100 800;font-display:swap}
+/* palette of the project page (paper, ink, jade, amber); dark is the same family at night */
+:root{color-scheme:light;--bg:#F5F6F2;--panel:#FCFDFA;--raised:#ECEEE8;--field:#FFFFFF;--line:#C9D1CA;--text:#14201A;--dim:#56635C;--acc:#1E7A54;--ok:#1E7A54;--warn:#9A5B06;--warnbg:#F7E3C1;--bad:#B3261E;--shade:rgba(20,32,26,.55)}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0E1411;--panel:#151D19;--raised:#1C2622;--field:#0A0F0C;--line:#28342D;--text:#E7ECE8;--dim:#93A29A;--acc:#4CC38A;--ok:#5FD38D;--warn:#E8A93E;--warnbg:#3A2C10;--bad:#FF7A70;--shade:rgba(5,9,7,.72)}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 "Familjen Grotesk",system-ui,sans-serif;background:var(--bg);color:var(--text)}
 header{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}
 h1{font-size:17px;margin:0}nav{display:flex;gap:4px}nav button{background:none;border:0;color:var(--dim);padding:6px 12px;border-radius:6px;cursor:pointer;font:inherit}
-nav button.on{background:var(--panel);color:var(--text)}main{padding:20px;max-width:1400px;margin:auto}
+nav button.on{background:var(--raised);color:var(--text)}main{padding:20px;max-width:1400px;margin:auto}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
 .card h3{margin:0 0 8px;font-size:12px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.05em}
@@ -18,42 +22,46 @@ nav button.on{background:var(--panel);color:var(--text)}main{padding:20px;max-wi
 .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:var(--acc)}
 table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--dim);font-weight:600;cursor:pointer;white-space:nowrap}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
-.path{color:var(--dim);font-size:11px;word-break:break-all}
-button.b{background:#222836;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit;font-size:12px}
+.path{color:var(--dim);font-size:11px;font-family:"JetBrains Mono",ui-monospace,monospace;word-break:break-all}
+button.b{background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit;font-size:12px}
 button.b:hover{border-color:var(--acc)}button.danger:hover{border-color:var(--bad);color:var(--bad)}
-.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;background:#222836;color:var(--dim)}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;background:var(--raised);color:var(--dim)}
 .pill.ok{color:var(--ok)}.pill.bad{color:var(--bad)}.pill.warn{color:var(--warn)}
-input,select{background:#0b0d11;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
+input,select{background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
 section{display:none}section.on{display:block}h2{font-size:15px;margin:22px 0 10px}
 svg.chart{width:100%;height:120px;display:block}.banner{padding:10px 14px;border-radius:8px;margin-bottom:14px}
-.banner.warn{background:#3a2f10;border:1px solid var(--warn)}#toast{position:fixed;bottom:16px;right:16px;background:var(--panel);border:1px solid var(--line);padding:10px 14px;border-radius:8px;display:none}
+.banner.warn{background:var(--warnbg);border:1px solid var(--warn)}#toast{position:fixed;bottom:16px;right:16px;background:var(--panel);border:1px solid var(--line);padding:10px 14px;border-radius:8px;display:none}
 .switch{position:relative;display:inline-block;width:44px;height:24px;vertical-align:middle}.switch input{opacity:0;width:0;height:0}
 .switch span{position:absolute;inset:0;background:var(--line);border-radius:12px;cursor:pointer;transition:background .2s}
 .switch span:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:var(--text);border-radius:50%;transition:transform .2s}
 .switch input:checked+span{background:var(--ok)}.switch input:checked+span:before{transform:translateX(20px)}.switch input:focus-visible+span{outline:2px solid var(--acc)}
-#tourShade{position:fixed;inset:0;z-index:50;pointer-events:none}#tourHole{position:fixed;border-radius:10px;box-shadow:0 0 0 9999px rgba(5,7,12,.72);outline:2px solid var(--acc);transition:all .25s;z-index:50;pointer-events:none}
+#tourShade{position:fixed;inset:0;z-index:50;pointer-events:none}#tourHole{position:fixed;border-radius:10px;box-shadow:0 0 0 9999px var(--shade);outline:2px solid var(--acc);transition:all .25s;z-index:50;pointer-events:none}
 #tourCard{position:fixed;z-index:51;max-width:360px;background:var(--panel);border:1px solid var(--acc);border-radius:12px;padding:16px 18px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
 #tourCard h4{margin:0 0 6px;font-size:16px}#tourCard p{margin:0 0 12px;color:var(--text);opacity:.9}#tourCard .row{justify-content:space-between;margin:0}
 @media (prefers-reduced-motion:reduce){#tourHole,.switch span,.switch span:before{transition:none}}
-code{background:#0b0d11;padding:1px 5px;border-radius:4px;word-break:break-all}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace}code{background:var(--field);padding:1px 5px;border-radius:4px;word-break:break-all}
 header,nav{flex-wrap:wrap}.card{overflow-x:auto;min-width:0}input{max-width:100%}
 @media (max-width:640px){header{gap:8px;padding:10px 12px}#stamp{margin-left:0!important;width:100%}main{padding:12px}.grid{grid-template-columns:1fr 1fr;gap:10px}.big{font-size:20px}}
-textarea{background:#0b0d11;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit;width:100%;resize:vertical}
+textarea{background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit;width:100%;resize:vertical}
 .cfg{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;align-items:start}.cfg .card+.card{margin-top:14px}
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px 14px}.pgrid label{display:block;font-size:12px;color:var(--dim)}.pgrid input{width:100%;margin-top:3px}
 .mem{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line);margin:10px 0 6px}.mem i{display:block;height:100%}
-pre.mf{background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-word;font-size:12px;margin:8px 0;max-height:260px;overflow:auto}
-.err{color:var(--bad);font-size:12px;min-height:1em}.reply{white-space:pre-wrap;background:#0b0d11;border-radius:8px;padding:10px;margin-top:8px}
-@media (max-width:900px){.cfg{grid-template-columns:1fr}}
+pre.mf{background:var(--field);border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-word;font-size:12px;margin:8px 0;max-height:260px;overflow:auto}
+.err{color:var(--bad);font-size:12px;min-height:1em}.reply{white-space:pre-wrap;background:var(--field);border-radius:8px;padding:10px;margin-top:8px}
+@media (max-width:900px){.cfg{grid-template-columns:minmax(0,1fr)}}
+select{max-width:100%;text-overflow:ellipsis}#c_base{flex:1 1 260px;min-width:0}
 </style>
 <link rel="icon" href="data:,">
+<script>/* before first paint: the saved choice, else the system's */
+(()=>{let t;try{t=localStorage.getItem("mh-theme")}catch(e){}document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")})()</script>
 </head>
 <body>
 <header>
   <h1>Model Hub</h1>
   <nav id="tabs"></nav>
   <span class="sub" id="stamp" style="margin-left:auto"></span>
+  <button class="b" id="themeBtn" onclick="toggleTheme()"></button>
   <button class="b" id="tourBtn" onclick="startTour()">Tour</button>
 </header>
 <main>
@@ -79,7 +87,7 @@ pre.mf{background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding
   <div class="card"><table id="inv"></table></div>
 </section>
 <section id="configure">
-  <p class="sub" style="max-width:860px">Make your own variant of an installed Ollama model: the same weights with your context length, sampling and system prompt, saved under a new name that any app can call. Nothing is downloaded; the base model stays as it is.</p>
+  <p class="sub" style="max-width:860px">Make your own variant of an installed Ollama model or a downloaded GGUF file: the same weights with your context length, sampling and system prompt, saved under a new name that any app can call. Nothing is downloaded; the base model stays as it is.</p>
   <div class="cfg">
    <div>
     <div class="card" id="cfgCard">
@@ -147,6 +155,9 @@ pre.mf{background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding
 </main>
 <div id="toast"></div>
 <script>
+function themeLabel(){const d=document.documentElement.dataset.theme=="dark";$("themeBtn").textContent=d?"☀ Light":"☾ Dark";$("themeBtn").setAttribute("aria-label",d?"Switch to light mode":"Switch to dark mode")}
+function toggleTheme(){const t=document.documentElement.dataset.theme=="dark"?"light":"dark";document.documentElement.dataset.theme=t;try{localStorage.setItem("mh-theme",t)}catch(e){}themeLabel()}
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",e=>{let t;try{t=localStorage.getItem("mh-theme")}catch(x){}if(!t){document.documentElement.dataset.theme=e.matches?"dark":"light";themeLabel()}});
 const TABS={overview:"Overview",models:"Models",configure:"Configure",usage:"Usage",cleanup:"Clean-up",settings:"Settings"};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -228,10 +239,15 @@ async function loadSettings(){const L=await api("/api/live"),s=L.settings;$("g_o
 function saveSettings(){doit("/api/settings",{guard_enabled:$("g_on").checked,guard_names:$("g_names").value.split(",").map(s=>s.trim()).filter(Boolean),guard_other_mib:+$("g_mib").value,guard_free_mib:+$("g_free").value,auto_enabled:$("a_on").checked,auto_ttl_min:+$("a_ttl").value,auto_reserve_mib:+$("a_res").value,auto_pins:$("a_pins").value.split(",").map(s=>s.trim()).filter(Boolean),unused_days:+$("s_days").value,large_gb:+$("s_gb").value},"Saved")}
 let CFG=null,cfgT=null;
 async function loadConfigure(){
- const inv=await api("/api/inventory"),names=[...new Set(inv.items.filter(i=>i.source=="Ollama").map(i=>i.name))].sort();
+ if(!HOME)HOME=(await api("/api/inventory")).home||"";
+ const bases=await api("/api/configure/bases"),names=bases.filter(b=>b.source=="Ollama").map(b=>b.label);
  const fill=(el,list,keep)=>{const v=el.value;el.innerHTML=list.map(n=>`<option>${esc(n)}</option>`).join("");if(keep&&list.includes(v))el.value=v};
- fill($("c_base"),names,1);fill($("c_trym"),names,1);
- if(!names.length){$("c_err").textContent="No Ollama models installed: pull one in the Models tab first.";return}
+ const bv=$("c_base").value,groups={};bases.forEach(b=>(groups[b.source]=groups[b.source]||[]).push(b));
+ $("c_base").innerHTML=Object.entries(groups).map(([g,l])=>`<optgroup label="${esc(g)}">${l.map(b=>`<option value="${esc(b.value)}"${b.ok?"":" disabled"} title="${esc(b.why||"")}">${esc(b.label)} · ${gb(b.size)}${b.ok?"":" · "+esc(b.why)}</option>`).join("")}</optgroup>`).join("");
+ if(bases.some(b=>b.ok&&b.value==bv))$("c_base").value=bv;else{const f=bases.find(b=>b.ok);if(f)$("c_base").value=f.value}
+ fill($("c_trym"),names,1);
+ if(!bases.some(b=>b.ok)){$("c_err").textContent="No model here can be a base yet: pull an Ollama model in the Models tab, or download a GGUF file (LM Studio, Hugging Face).";return}
+ $("c_err").textContent="";
  if(CFG)return;  // fields keep what was typed when coming back to the tab
  CFG=await api("/api/configure");
  $("c_params").innerHTML=Object.entries(CFG.params).map(([k,[lo,hi,help]])=>`<label title="${esc(help)}">${k}<input id="p_${k}" type="number" step="any" min="${lo}" max="${hi}" placeholder="default"><span class="sub">${esc(help)}</span></label>`).join("");
@@ -247,16 +263,17 @@ function cfgBody(){const p={};Object.keys(CFG.params).forEach(k=>{const v=$("p_"
  const stop=$("c_stop").value.split("\n").filter(x=>x);if(stop.length)p.stop=stop;
  return {base:$("c_base").value,parameters:p,system:$("c_system").value,template:$("c_template").value,cache:$("c_cache").value}}
 async function cfgBase(){$("c_info").textContent="";$("c_lic").textContent="";try{const b=await api("/api/configure/base?model="+encodeURIComponent($("c_base").value)),d=b.details||{};
- $("c_info").textContent=[d.parameter_size,d.quantization_level,d.family,gb(b.size),b.native_ctx?`native context ${b.native_ctx.toLocaleString()}`:"",(b.capabilities||[]).join(", ")].filter(x=>x).join(" · ");
+ $("c_info").textContent=[b.file?"GGUF file: Create imports it into Ollama (about "+gb(b.size)+" more disk)":"",d.parameter_size,d.quantization_level,d.family,b.file?"":gb(b.size),b.native_ctx?`native context ${b.native_ctx.toLocaleString()}`:"",(b.capabilities||[]).join(", ")].filter(x=>x).join(" · ");
  $("c_lic").textContent=b.license?"Licence: "+b.license.split("\n").find(l=>l.trim()).slice(0,140)+" … (check it before sharing outputs commercially)":"No licence text in this model."}catch(e){$("c_info").textContent="Ollama unreachable: "+e.message}}
-async function cfgPreview(){try{const r=await api("/api/configure/preview",cfgBody());$("c_err").textContent="";$("c_mf").textContent=r.modelfile;
+async function cfgPreview(){try{const r=await api("/api/configure/preview",cfgBody());$("c_err").textContent="";$("c_mf").textContent=HOME?r.modelfile.split(HOME+"/").join("~/"):r.modelfile;  // ollama create expands ~
+ 
  const e=r.estimate,tot=Math.max(e.total,e.free||0)||1,col={fits:"var(--ok)",tight:"var(--warn)",spills:"var(--bad)"}[e.verdict]||"var(--acc)";
  $("c_mem").innerHTML=`<i style="width:${e.weights/tot*100}%;background:${col}"></i><i style="width:${(e.kv_cache||0)/tot*100}%;background:${col};opacity:.55"></i>`;
  const msg={fits:"Fits on the GPU with room to spare.",tight:"Fits, but only just: other GPU work may push part of it into RAM.",spills:"Won't fit: part of it runs from RAM, several times slower. Lower num_ctx, pick a smaller quantization, or set KV cache to q8_0."}[e.verdict]||"No NVIDIA GPU found: the model will run on the CPU.";
  $("c_memtxt").innerHTML=`<span class="pill ${e.verdict=="fits"?"ok":e.verdict=="tight"?"warn":"bad"}">${esc(e.verdict||"cpu")}</span> about <b>${gb(e.total)}</b> = weights ${gb(e.weights)} + context memory ${e.kv_cache!=null?gb(e.kv_cache):"unknown"} at ${r.num_ctx.toLocaleString()} tokens + 10 %${e.free!=null?`, against ${gb(e.free)} of GPU memory for models (total minus other GPU work; loaded models get swapped out)`:""}.<br>${msg}${r.native_ctx&&r.num_ctx>r.native_ctx?` <b>num_ctx is above the model's native ${r.native_ctx.toLocaleString()}</b>: quality drops past it.`:""}`}
  catch(e){$("c_err").textContent=e.message}}
 async function cfgCreate(){const n=$("c_name").value.trim();if(!n){$("c_err").textContent="Give the variant a name first.";return}
- $("c_create").disabled=true;toast("Creating "+n+"…");try{await api("/api/configure/create",{...cfgBody(),name:n,replace:$("c_replace").checked});toast("Created "+n);
+ $("c_create").disabled=true;toast("Creating "+n+($("c_base").value.startsWith("file:")?"… (importing the GGUF file can take a few minutes)":"…"));try{await api("/api/configure/create",{...cfgBody(),name:n,replace:$("c_replace").checked});toast("Created "+n);
  const o=document.createElement("option");o.textContent=n;if(![...$("c_trym").options].some(x=>x.value==n))$("c_trym").prepend(o);$("c_trym").value=n}catch(e){$("c_err").textContent=e.message}finally{$("c_create").disabled=false}}
 async function cfgTry(){const m=$("c_trym").value;$("c_try").disabled=true;$("c_trystat").textContent="running "+m+"… (the first call loads it)";$("c_reply").innerHTML="";
  try{const r=await api("/api/configure/try",{model:m,prompt:$("c_prompt").value});
@@ -286,6 +303,7 @@ document.addEventListener("keydown",e=>{if(TOUR&&e.key=="Escape")tourEnd()});
 api("/api/tour").then(t=>{if(!t.seen)startTour()}).catch(()=>{});
 api("/api/inventory").then(i=>{HOME=i.home||"";if(tab=="cleanup")refresh()}).catch(()=>{});
 show();setInterval(()=>{if(tab=="overview"||tab=="usage")refresh()},5000);
+themeLabel();
 </script>
 </body>
 </html>

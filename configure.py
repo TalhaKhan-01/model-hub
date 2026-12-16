@@ -3,6 +3,9 @@
 Pure functions (no I/O) so they can be tested without Ollama.
 """
 import json
+import os
+import re
+import struct
 
 # name: (type, min, max, one-line help shown in the page)
 PARAMS = {
@@ -110,3 +113,68 @@ def estimate(weights_bytes, model_info, num_ctx, cache="f16", free_bytes=None):
     if free_bytes is not None:
         verdict = "fits" if total <= free_bytes * 0.9 else "tight" if total <= free_bytes else "spills"
     return {"weights": weights_bytes, "kv_cache": kv, "total": total, "free": free_bytes, "verdict": verdict}
+
+
+# ---------------------------------------------------------------- GGUF files as a base
+_FIXED = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}  # GGUF value types
+
+
+def gguf_info(f):
+    """Scalar metadata (architecture, layers, heads, context...) from an open GGUF file's header, like /api/show model_info."""
+    rd = lambda fmt: struct.unpack("<" + fmt, f.read(struct.calcsize(fmt)))[0]  # noqa: E731
+
+    def text(limit):
+        n = rd("Q")
+        if n > limit:
+            raise ValueError("GGUF: string too long")
+        return f.read(n).decode("utf-8", "replace")
+
+    def value(t):
+        if t in _FIXED:
+            return rd(_FIXED[t])
+        if t == 8:
+            return text(1 << 24)
+        if t == 9:  # arrays (tokenizer vocab...) are skipped, not kept
+            et, n = rd("I"), rd("Q")
+            if et in _FIXED:
+                f.seek(n * struct.calcsize(_FIXED[et]), 1)
+            else:
+                for _ in range(n):
+                    value(et)
+            return None
+        raise ValueError(f"GGUF: unknown value type {t}")
+
+    if f.read(4) != b"GGUF":
+        raise ValueError("not a GGUF file")
+    if rd("I") not in (2, 3):
+        raise ValueError("unsupported GGUF version")
+    rd("Q")  # tensor count
+    n = rd("Q")
+    if n > 100000:
+        raise ValueError("GGUF: too many keys")
+    info = {}
+    for _ in range(n):
+        k = text(1024)
+        v = value(rd("I"))
+        if isinstance(v, (int, float, str)) and len(str(v)) < 200:
+            info[k] = v
+    return info
+
+
+SPLIT = re.compile(r"-\d{5}-of-\d{5}\.gguf$", re.I)
+
+
+def base_reason(item):
+    """None if Ollama can build a variant from this inventory item, else why not (shown greyed out in the list)."""
+    if item.get("source") == "Ollama":
+        return None
+    p = item.get("path", "").lower()
+    if p.endswith(".gguf"):
+        if "mmproj" in os.path.basename(p):
+            return "vision projector, needs its language model"
+        if SPLIT.search(p):
+            return "split GGUF part: merge it first"
+        return None
+    if item.get("source") == "Hugging Face" or p.endswith(".safetensors"):
+        return "Hugging Face weights: only Ollama models and GGUF files can be a base"
+    return f"{item.get('kind') or 'this format'} runs outside Ollama"
