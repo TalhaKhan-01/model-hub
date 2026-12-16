@@ -97,8 +97,8 @@
   let li = 3;
   $$("[data-log]").forEach(log => demo(log, 2400, () => {
     const [verb, what] = LOG[li++ % LOG.length], row = document.createElement("li");
-    row.innerHTML = `<b${verb === "unloaded" ? ' class="out"' : ""}></b><span></span>`;
-    row.firstChild.textContent = verb; row.lastChild.textContent = what;
+    const b = row.appendChild(document.createElement("b")), sp = row.appendChild(document.createElement("span"));
+    b.textContent = verb; sp.textContent = what; if (verb === "unloaded") b.className = "out";
     log.prepend(row); while (log.children.length > 3) log.lastElementChild.remove();
   }));
 
