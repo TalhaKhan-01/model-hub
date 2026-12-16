@@ -1,0 +1,123 @@
+<!--
+title: Model Hub: every local AI model on your machine, in one place
+description: A small open-source dashboard that finds every AI model on your machine, shows what sits in GPU memory, loads and unloads models for you, lets you configure your own variants and counts which app uses which model. Runs on 127.0.0.1, standard-library Python, MIT.
+path: /
+-->
+<div class="wrap hero">
+  <div class="hero-top">
+    <div>
+      <span class="label rise">// local ai, one dashboard</span>
+      <h1 class="rise"><span>Every model on your machine.</span> <span class="l2">What it costs your GPU.</span> <span class="l3">Who keeps calling it.</span></h1>
+    </div>
+    <div class="hero-side rise">
+      <p class="lede">Ollama, LM Studio, the Hugging Face cache and the model files your projects quietly downloaded, in one page that runs next to them on 127.0.0.1 and never sends anything anywhere.</p>
+      <div class="cmd"><code>python3 server.py</code><button class="btn btn-jade" type="button" data-copy="git clone {{repo}} model-hub &amp;&amp; cd model-hub &amp;&amp; python3 server.py">Copy install</button></div>
+      <p class="fine">MIT · Python 3.10+ · no dependencies · Linux · v{{version}}</p>
+    </div>
+  </div>
+
+  <div class="bento" id="tour" data-sync>
+    <figure class="tile video-tile s8 r2 rise">
+      <video controls playsinline preload="metadata" poster="/media/model-hub-tour-poster.jpg" aria-label="Narrated tour of Model Hub">
+        <source src="/media/model-hub-tour.mp4" type="video/mp4">
+        <track kind="captions" src="/media/model-hub-tour.vtt" srclang="en" label="English" default>
+      </video>
+      <figcaption><span>The real app, narrated: 80 seconds.</span><span>The tiles light up as the tour reaches them.</span></figcaption>
+    </figure>
+
+    <a class="tile s4 rise" href="/features/#see" data-cue="2" aria-label="Live monitor">
+      <span class="now">on screen now</span>
+      <span class="kicker">Live monitor</span>
+      <span class="big" data-gpu>2.6 <small>of 4.0 GB GPU</small></span>
+      <span class="gauge"><i data-gpu-bar style="width:65%"></i></span>
+      <p>GPU memory, use, heat and power, RAM, and what is loaded right now.</p>
+    </a>
+
+    <a class="tile s4 rise" href="/features/#see" data-cue="3" aria-label="Inventory">
+      <span class="now">on screen now</span>
+      <span class="kicker">Inventory</span>
+      <ul class="rows">
+        <li><b>qwen2.5-coder:7b</b><span>Ollama</span><em>4.68 GB</em></li>
+        <li><b>faster-whisper-small</b><span>Hugging Face</span><em>486 MB</em></li>
+        <li><b>nomic-embed-text.gguf</b><span>LM Studio</span><em>84 MB</em></li>
+      </ul>
+    </a>
+
+    <a class="tile s3 rise" href="/features/#configure" data-cue="4 5 6" aria-label="Configure">
+      <span class="now">on screen now</span>
+      <span class="kicker">Configure</span>
+      <h3>Your own variant, sized before you make it.</h3>
+      <span class="gauge"><i data-fit style="width:58%"></i><i class="amber" data-fit-kv style="width:8%"></i></span>
+      <p><span class="pill" data-fit-verdict>fits</span> <span data-fit-text>weights 4.68 GB + context 0.44 GB at 8k</span></p>
+    </a>
+
+    <a class="tile s3 rise" href="/features/#see" data-cue="7" aria-label="Usage tracking">
+      <span class="now">on screen now</span>
+      <span class="kicker">Usage</span>
+      <span class="big"><span data-count="2048">2048</span> <small>tokens · test-runner</small></span>
+      <p>Point an app at port 8766 instead of 11434 and every call is counted, by app and by model.</p>
+    </a>
+
+    <a class="tile s3 rise" href="/features/#control" data-cue="8" aria-label="GPU auto-manager">
+      <span class="now">on screen now</span>
+      <span class="kicker">Auto-manager</span>
+      <ul class="log" data-log aria-live="off">
+        <li><b>loaded</b><span>qwen2.5-coder:7b · on call</span></li>
+        <li><b class="out">unloaded</b><span>llama3.2:3b · idle longest</span></li>
+        <li><b>kept</b><span>nomic-embed-text · pinned</span></li>
+      </ul>
+    </a>
+
+    <a class="tile s3 rise" href="/features/#cleanup" data-cue="9" aria-label="Clean-up">
+      <span class="now">on screen now</span>
+      <span class="kicker">Clean-up</span>
+      <div class="dupe"><span>kokoro-v1.0.onnx</span><span>kokoro-v1.0.onnx</span></div>
+      <p><b>326 MB twice.</b> Duplicates and models unused for months go to your Trash, never straight to deletion.</p>
+    </a>
+  </div>
+</div>
+
+<section class="wrap" id="problem" aria-labelledby="problemTitle">
+  <div class="sec-head">
+    <div><span class="label">// the problem</span><h2 id="problemTitle">Models hide in five places, and none of them talk to each other.</h2></div>
+    <p>We counted on one developer laptop in December 2026: 21 GB of models, spread over tools that each only know about their own. Plus 4 GB of GPU memory they all fight over.</p>
+  </div>
+  <div class="bars" role="list">
+    <div class="bar" role="listitem" style="--w:1"><span class="bl">Ollama</span><span class="track"><i></i></span><span class="bv">9.4 GB</span></div>
+    <div class="bar" role="listitem" style="--w:.617"><span class="bl">Hugging Face cache</span><span class="track"><i></i></span><span class="bv">5.8 GB</span></div>
+    <div class="bar" role="listitem" style="--w:.457"><span class="bl">Chrome's built-in model</span><span class="track"><i></i></span><span class="bv">4.3 GB</span></div>
+    <div class="bar" role="listitem" style="--w:.149"><span class="bl">Inside project folders</span><span class="track"><i></i></span><span class="bv">1.4 GB</span></div>
+    <div class="bar" role="listitem" style="--w:.011"><span class="bl">LM Studio</span><span class="track"><i></i></span><span class="bv">0.1 GB</span></div>
+  </div>
+</section>
+
+<section class="wrap" aria-labelledby="pillarsTitle">
+  <div class="sec-head">
+    <div><span class="label">// what it does</span><h2 id="pillarsTitle">See it. Control it. Configure it.</h2></div>
+    <p>Three jobs, one page. Every feature is listed with the release it shipped in.</p>
+  </div>
+  <div class="bento">
+    <div class="tile s4"><span class="kicker">01 · See</span><h3>Know what you have and what it costs.</h3><p>Every model on disk, live GPU and RAM, and which app called which model.</p><a class="more" href="/features/#see">Inventory, monitor, usage</a></div>
+    <div class="tile s4"><span class="kicker">02 · Control</span><h3>Keep the GPU free for real work.</h3><p>Load, unload, pull and delete. The guard and the auto-manager make room by themselves.</p><a class="more" href="/features/#control">Controls, guard, auto-manager</a></div>
+    <div class="tile s4 ink"><span class="kicker">03 · Configure</span><h3>Make the model yours.</h3><p>Presets, context length and a system prompt on any Ollama model or GGUF file, with a fit check first.</p><a class="more" href="/features/#configure">The configurator</a></div>
+  </div>
+</section>
+
+<section class="wrap" aria-label="In numbers">
+  <div class="proof">
+    <div><b>0</b><span>dependencies: standard-library Python</span></div>
+    <div><b>1</b><span>process: dashboard, sampler and proxy</span></div>
+    <div><b>127.0.0.1</b><span>the only address it listens on</span></div>
+    <div><b>Trash</b><span>where deleted files go, never gone for good</span></div>
+  </div>
+</section>
+
+<section class="wrap" aria-labelledby="ctaTitle">
+  <div class="cta">
+    <div><h2 id="ctaTitle">Three commands, no package manager.</h2><p>Clone it, run it, open http://127.0.0.1:8765. Docker works too.</p></div>
+    <div class="hero-side">
+      <div class="cmd"><code>git clone {{repo}}</code><button class="btn btn-jade" type="button" data-copy="git clone {{repo}} model-hub &amp;&amp; cd model-hub &amp;&amp; python3 server.py">Copy</button></div>
+      <a class="btn btn-quiet" href="/install/">Read the install guide</a>
+    </div>
+  </div>
+</section>

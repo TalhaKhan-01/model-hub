@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Security · Model Hub</title>
+<meta name="description" content="Model Hub can delete models and stop processes, so it is careful: loopback only, no cross-site requests, Host checks against DNS rebinding, no shell, Trash instead of delete. How to report a problem.">
+<meta property="og:title" content="Security · Model Hub">
+<meta property="og:description" content="Model Hub can delete models and stop processes, so it is careful: loopback only, no cross-site requests, Host checks against DNS rebinding, no shell, Trash instead of delete. How to report a problem.">
+<meta property="og:image" content="https://model-hub-psi.vercel.app/media/model-hub-tour-poster.jpg">
+<link rel="canonical" href="https://model-hub-psi.vercel.app/security/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/familjen-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+<script>/* before first paint: the saved choice, else the system's */
+(()=>{let t;try{t=localStorage.getItem("mh-theme")}catch(e){}document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")})()</script>
+</head>
+<body data-page="security">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="/" aria-label="Model Hub home"><img src="/favicon.svg" alt="" width="22" height="22"><span>Model Hub</span></a>
+  <nav class="links" aria-label="Site"><a href="/features/">Features</a><a href="/how-it-works/">How it works</a><a href="/install/">Install</a><a href="/security/" aria-current=page>Security</a><a href="/changelog/">Changelog</a></nav>
+  <div class="top-end">
+    <button class="theme" type="button" data-theme-toggle aria-label="Switch colour theme"><span class="sun" aria-hidden="true">☀</span><span class="moon" aria-hidden="true">☾</span></button>
+    <a class="btn btn-ink" href="https://github.com/TalhaKhan-01/model-hub">GitHub</a>
+  </div>
+</header>
+<main id="main">
+<div class="wrap head">
+  <span class="label rise">// security</span>
+  <h1 class="rise">It can delete things, so it is careful.</h1>
+  <p class="lede rise">Model Hub has no login. It can move models to the Trash, unload them and stop LM Studio's service, so every route to those actions is closed except your own browser on your own machine.</p>
+</div>
+
+<section class="wrap" aria-label="Guarantees">
+  <div class="bento">
+    <div class="tile s4"><h3>Loopback only</h3><p>Listens on 127.0.0.1. Any other address is refused unless you set <code>MH_ALLOW_REMOTE=1</code> on purpose.</p></div>
+    <div class="tile s4"><h3>Web pages can't drive it</h3><p>Requests from other sites are refused, and the Host header is checked against DNS rebinding, on the dashboard and on the proxy.</p></div>
+    <div class="tile s4"><h3>Trash, not delete</h3><p>Only files the inventory lists, only into your system Trash, never outside the folders it scans.</p></div>
+    <div class="tile s4"><h3>No shell</h3><p>Every command runs as an argument list. Model names are checked before use and never start with a dash.</p></div>
+    <div class="tile s4"><h3>Nothing to install</h3><p>Standard-library Python. Nothing from npm or PyPI runs on your machine.</p></div>
+    <div class="tile s4 ink"><h3>Checked before release</h3><p>Scanned with TestForge and reviewed by hand by a second reviewer before each release.</p></div>
+  </div>
+</section>
+
+<section class="wrap" aria-label="Details">
+  <div class="doc">
+    <nav class="toc" aria-label="On this page"><a href="#report">Report a problem</a><a href="#threats">Risks and protections</a><a href="#docker">Docker</a><a href="#limits">Known limits</a></nav>
+    <div class="prose">
+      <h2 id="report">Report a problem</h2>
+      <p>Use GitHub's <b>private vulnerability reporting</b> on the repository (Security tab, then "Report a vulnerability"). Please don't open a public issue for a security problem.</p>
+      <p><a class="btn btn-jade" href="https://github.com/TalhaKhan-01/model-hub/security/advisories/new">Report privately on GitHub</a></p>
+
+      <h2 id="threats">Risks and protections</h2>
+      <div class="table-scroll"><table class="table">
+        <thead><tr><th>Risk</th><th>Protection</th></tr></thead>
+        <tbody>
+          <tr><td>Other machines on the network</td><td>Listens on <code>127.0.0.1</code> only; another address needs <code>MH_ALLOW_REMOTE=1</code>.</td></tr>
+          <tr><td>A web page calling it (CSRF)</td><td>POST requests from another origin are refused and must be <code>application/json</code>.</td></tr>
+          <tr><td>DNS rebinding</td><td>The <code>Host</code> header must be <code>127.0.0.1</code>, <code>localhost</code> or <code>[::1]</code> on the right port, or listed in <code>MH_ALLOWED_HOSTS</code>.</td></tr>
+          <tr><td>A web page using your models through the proxy</td><td>The proxy refuses a foreign <code>Origin</code> and checks <code>Host</code>; chunked bodies and hop-by-hop headers are refused or dropped.</td></tr>
+          <tr><td>Other sites making it do heavy work</td><td>Cross-site and same-site GET requests are refused.</td></tr>
+          <tr><td>A hostile or fake Ollama</td><td>Token counts are forced to plain numbers, and every value is escaped when shown.</td></tr>
+          <tr><td>Command or option injection</td><td>No shell; model names must match a strict pattern and never start with <code>-</code>.</td></tr>
+          <tr><td>Importing the wrong file</td><td>A GGUF base must be a file the inventory found; no path is taken from a request.</td></tr>
+          <tr><td>Deleting the wrong files</td><td>Only inventory models, only to the freedesktop Trash, only inside the scanned folders, never from <code>MH_EXCLUDE</code>; <code>..</code> and symlinks are resolved first.</td></tr>
+          <tr><td>Killing the wrong processes</td><td>Only LM Studio's own headless service under <code>MH_LMS_APP_DIR</code>.</td></tr>
+          <tr><td>Huge requests</td><td>Dashboard requests capped at 1 MB, proxied model requests at 64 MB.</td></tr>
+          <tr><td>Clickjacking, content sniffing</td><td><code>X-Frame-Options: DENY</code>, <code>frame-ancestors 'none'</code>, <code>nosniff</code>, a same-origin Content-Security-Policy.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h2 id="docker">Docker</h2>
+      <p>The container runs as your own user with all capabilities dropped, <code>no-new-privileges</code> and a read-only root filesystem. It deliberately uses host networking, the host process list, your home folder and AppArmor unconfined: Model Hub needs them to see your models, name the apps that call the proxy and stop LM Studio's service. It can still only reach your own user's processes, but that includes reading their command lines and environment variables, so trust the container like any program you run yourself.</p>
+
+      <h2 id="limits">Known limits</h2>
+      <p>The dashboard is one HTML page with inline script, so its Content-Security-Policy allows <code>'unsafe-inline'</code>; every value is escaped before it is inserted. The full write-up is <a href="https://github.com/TalhaKhan-01/model-hub/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div class="foot-brand"><img src="/favicon.svg" alt="" width="20" height="20"><b>Model Hub</b><p>Every local AI model on your machine, in one page. MIT licensed, standard-library Python, runs on 127.0.0.1.</p></div>
+    <div><h2>Product</h2><a href="/features/">Features</a><a href="/how-it-works/">How it works</a><a href="/changelog/">Changelog</a></div>
+    <div><h2>Use it</h2><a href="/install/">Install</a><a href="/install/#settings">Settings</a><a href="/install/#proxy">Usage proxy</a></div>
+    <div><h2>Project</h2><a href="https://github.com/TalhaKhan-01/model-hub">Source</a><a href="https://github.com/TalhaKhan-01/model-hub/issues">Issues</a><a href="/security/">Security</a></div>
+  </div>
+  <p class="foot-note">Version 1.2.0 · MIT · <a href="/sitemap.xml">Sitemap</a></p>
+</footer>
+<script src="/app.js" defer></script>
+</body>
+</html>

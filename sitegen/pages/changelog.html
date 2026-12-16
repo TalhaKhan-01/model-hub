@@ -1,0 +1,41 @@
+<!--
+title: Changelog · Model Hub
+description: What changed in each Model Hub release: 1.2 light and dark mode and GGUF bases, 1.1 the configurator and GPU auto-manager, 1.0 the first open-source release.
+path: /changelog/
+-->
+<div class="wrap head">
+  <span class="label rise">// changelog</span>
+  <h1 class="rise">What changed, release by release.</h1>
+  <p class="lede rise">Every release is reviewed by a second reviewer before it is published. Tags are on <a href="{{repo}}/tags">GitHub</a>.</p>
+</div>
+
+<div class="wrap">
+  <article class="release" id="v1-2-0">
+    <div><h2>1.2.0</h2><time datetime="2026-12-16">16 December 2026</time></div>
+    <ul>
+      <li><b>Light and dark mode.</b> Follows your system; the header button switches it and the choice is remembered.</li>
+      <li><b>The project page's look in the app:</b> its colours, Familjen Grotesk and JetBrains Mono, served by the app itself.</li>
+      <li><b>Every downloaded model in Configure.</b> The base list groups all your models by source. GGUF files (LM Studio, Hugging Face, project folders) can be a base and are imported into Ollama on create; the others say why they can't.</li>
+      <li>The memory estimate reads a GGUF file's own header. The Modelfile shows your home folder as <code>~</code>.</li>
+      <li>This site: rebuilt as separate pages for features, how it works, install, security and this changelog.</li>
+    </ul>
+  </article>
+  <article class="release" id="v1-1-0">
+    <div><h2>1.1.0</h2><time datetime="2026-12-15">15 December 2026</time></div>
+    <ul>
+      <li><b>Configure tab:</b> make your own variant of an Ollama model from a preset, with a GPU fit check before you create it, a copyable Modelfile and a Try it box.</li>
+      <li><b>GPU auto-manager</b> (opt-in): load on demand, unload the least recently used idle model to make room, idle timer, pins; models the guard unloaded come back after the GPU has been clear for 30 seconds.</li>
+      <li>Direct calls to Ollama's own port also count as use, so a model in use is not unloaded.</li>
+      <li>A narrated 80-second tour of the real app on this site. The GPU process list shows file names; paths show your home folder as <code>~</code>.</li>
+    </ul>
+  </article>
+  <article class="release" id="v1-0-0">
+    <div><h2>1.0.0</h2><time datetime="2026-12-15">15 December 2026</time></div>
+    <ul>
+      <li>First open-source release (MIT): inventory of every model on disk, live GPU and RAM with 24-hour charts, load, unload, pull and delete, LM Studio controls, the usage proxy, the clean-up report and a first-visit tour.</li>
+      <li>GPU guard as an opt-in switch.</li>
+      <li>Security fixes from the 1.0.0 review: the proxy checks <code>Host</code>, token counts are forced to numbers and escaped, only models the inventory lists can be trashed.</li>
+      <li>Docker: runs as your user, all capabilities dropped, read-only root filesystem.</li>
+    </ul>
+  </article>
+</div>

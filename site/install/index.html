@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Install · Model Hub</title>
+<meta name="description" content="Install Model Hub in three commands with standard-library Python, or run it in Docker. Point your apps at the usage proxy, and every setting as an environment variable.">
+<meta property="og:title" content="Install · Model Hub">
+<meta property="og:description" content="Install Model Hub in three commands with standard-library Python, or run it in Docker. Point your apps at the usage proxy, and every setting as an environment variable.">
+<meta property="og:image" content="https://model-hub-psi.vercel.app/media/model-hub-tour-poster.jpg">
+<link rel="canonical" href="https://model-hub-psi.vercel.app/install/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/familjen-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+<script>/* before first paint: the saved choice, else the system's */
+(()=>{let t;try{t=localStorage.getItem("mh-theme")}catch(e){}document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")})()</script>
+</head>
+<body data-page="install">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="/" aria-label="Model Hub home"><img src="/favicon.svg" alt="" width="22" height="22"><span>Model Hub</span></a>
+  <nav class="links" aria-label="Site"><a href="/features/">Features</a><a href="/how-it-works/">How it works</a><a href="/install/" aria-current=page>Install</a><a href="/security/">Security</a><a href="/changelog/">Changelog</a></nav>
+  <div class="top-end">
+    <button class="theme" type="button" data-theme-toggle aria-label="Switch colour theme"><span class="sun" aria-hidden="true">☀</span><span class="moon" aria-hidden="true">☾</span></button>
+    <a class="btn btn-ink" href="https://github.com/TalhaKhan-01/model-hub">GitHub</a>
+  </div>
+</header>
+<main id="main">
+<div class="wrap head">
+  <span class="label rise">// install</span>
+  <h1 class="rise">Three commands, no package manager.</h1>
+  <p class="lede rise">Python 3.10 or newer on Linux. Ollama, LM Studio and an NVIDIA GPU are optional: Model Hub shows what it finds.</p>
+</div>
+
+<section class="wrap" aria-label="Install guide">
+  <div class="doc">
+    <nav class="toc" aria-label="On this page"><a href="#run">Run it</a><a href="#proxy">Usage proxy</a><a href="#docker">Docker</a><a href="#settings">Settings</a><a href="#dev">Tests</a></nav>
+    <div class="prose">
+      <h2 id="run">Run it</h2>
+      <ol class="steps">
+        <li><b>Get the code.</b>
+          <div class="codebox"><pre class="code">git clone https://github.com/TalhaKhan-01/model-hub model-hub
+cd model-hub</pre><button class="btn" type="button" data-copy="git clone https://github.com/TalhaKhan-01/model-hub model-hub &amp;&amp; cd model-hub">Copy</button></div></li>
+        <li><b>Start it.</b> One process, no installs.
+          <div class="codebox"><pre class="code">python3 server.py</pre><button class="btn" type="button" data-copy="python3 server.py">Copy</button></div></li>
+        <li><b>Open it</b> at <code>http://127.0.0.1:8765</code>. The first visit starts an eleven-step tour; the Tour button replays it.</li>
+      </ol>
+      <p>To keep it running, start it from your service manager (a systemd user unit, PM2, supervisord) the same way.</p>
+
+      <h2 id="proxy">Count your apps' calls: the usage proxy</h2>
+      <p>Anything that talks to Ollama can use the proxy instead. Change the port from 11434 to 8766; add an <code>X-Caller</code> header to name the app, or Model Hub finds the calling process and its folder.</p>
+      <div class="codebox"><pre class="code"><span class="c"># before: http://127.0.0.1:11434      after: http://127.0.0.1:8766</span>
+curl http://127.0.0.1:8766/api/generate -H 'X-Caller: my-app' \
+  -d '{"model":"qwen2.5-coder:7b","prompt":"hi"}'</pre><button class="btn" type="button" data-copy="curl http://127.0.0.1:8766/api/generate -H 'X-Caller: my-app' -d '{&quot;model&quot;:&quot;qwen2.5-coder:7b&quot;,&quot;prompt&quot;:&quot;hi&quot;}'">Copy</button></div>
+      <p>For tools that read <code>OLLAMA_HOST</code>, set it to <code>127.0.0.1:8766</code>.</p>
+
+      <h2 id="docker">Docker</h2>
+      <p>The container sees the host the way the native app does: host network (so it reaches Ollama and serves on 127.0.0.1 only), the host's process list, your home folder at the same path, and LM Studio's app folder read-only. It runs as your own user with every Linux capability dropped and a read-only root filesystem.</p>
+      <div class="codebox"><pre class="code">MH_UID=$(id -u) MH_GID=$(id -g) docker compose up -d --build</pre><button class="btn" type="button" data-copy="MH_UID=$(id -u) MH_GID=$(id -g) docker compose up -d --build">Copy</button></div>
+      <p>With an NVIDIA GPU, install the NVIDIA Container Toolkit and add the GPU file; without it everything works except the GPU figures.</p>
+      <div class="codebox"><pre class="code">MH_UID=$(id -u) MH_GID=$(id -g) docker compose -f compose.yaml -f compose.gpu.yaml up -d --build</pre><button class="btn" type="button" data-copy="MH_UID=$(id -u) MH_GID=$(id -g) docker compose -f compose.yaml -f compose.gpu.yaml up -d --build">Copy</button></div>
+      <p class="note">The container needs your home folder and the host's processes to see your models and name the apps that call it, so trust it like any program you run yourself. <a href="/security/#docker">Why</a>.</p>
+
+      <h2 id="settings">Settings</h2>
+      <p>Every setting is an environment variable. The clean-up limits and the guard and auto-manager options are on the dashboard's Settings tab.</p>
+      <div class="table-scroll"><table class="table">
+        <thead><tr><th>Variable</th><th>Default</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td><code>MH_HOST</code></td><td><code>127.0.0.1</code></td><td>Address to listen on. Anything other than loopback is refused unless <code>MH_ALLOW_REMOTE=1</code>.</td></tr>
+          <tr><td><code>MH_ALLOW_REMOTE</code></td><td>unset</td><td><code>1</code> allows a non-loopback <code>MH_HOST</code>. There is no login: only behind a reverse proxy with authentication.</td></tr>
+          <tr><td><code>MH_ALLOWED_HOSTS</code></td><td>unset</td><td>Extra <code>Host</code>/<code>Origin</code> values to accept, comma-separated.</td></tr>
+          <tr><td><code>MH_PORT</code></td><td><code>8765</code></td><td>Dashboard and API.</td></tr>
+          <tr><td><code>MH_PROXY_PORT</code></td><td><code>8766</code></td><td>Ollama usage proxy.</td></tr>
+          <tr><td><code>MH_OLLAMA_URL</code></td><td><code>http://127.0.0.1:11434</code></td><td>Where Ollama listens.</td></tr>
+          <tr><td><code>MH_OLLAMA_START_CMD</code>, <code>_STOP_CMD</code>, <code>_RESTART_CMD</code></td><td>unset</td><td>Commands (run without a shell) behind the Start, Stop and Restart buttons, e.g. <code>systemctl --user restart ollama</code>.</td></tr>
+          <tr><td><code>MH_LMS_BIN</code></td><td><code>~/.lmstudio/bin/lms</code></td><td>LM Studio's command-line tool.</td></tr>
+          <tr><td><code>MH_LMS_APP_DIR</code></td><td><code>/opt/LM-Studio</code></td><td>LM Studio's install folder, to find and stop its headless service.</td></tr>
+          <tr><td><code>MH_HF_HUB</code></td><td><code>~/.cache/huggingface/hub</code></td><td>Hugging Face cache (or <code>$HF_HUB_CACHE</code>).</td></tr>
+          <tr><td><code>MH_SCAN_ROOTS</code></td><td><code>~/.cache</code>, <code>~/.local/share</code>, LM Studio, Chrome</td><td>Folders scanned for model files, separated by <code>:</code>.</td></tr>
+          <tr><td><code>MH_EXTRA_ROOTS</code></td><td>unset</td><td>More folders to scan, e.g. <code>~/code:~/projects</code>.</td></tr>
+          <tr><td><code>MH_EXCLUDE</code></td><td>unset</td><td>Folders never scanned or trashed.</td></tr>
+          <tr><td><code>MH_DATA</code></td><td><code>./data</code></td><td>Database, inventory and settings.</td></tr>
+          <tr><td><code>XDG_DATA_HOME</code></td><td><code>~/.local/share</code></td><td>Location of the Trash.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h2 id="dev">Run the tests</h2>
+      <div class="codebox"><pre class="code">python3 -I -m unittest discover -s tests</pre><button class="btn" type="button" data-copy="python3 -I -m unittest discover -s tests">Copy</button></div>
+    </div>
+  </div>
+</section>
+
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div class="foot-brand"><img src="/favicon.svg" alt="" width="20" height="20"><b>Model Hub</b><p>Every local AI model on your machine, in one page. MIT licensed, standard-library Python, runs on 127.0.0.1.</p></div>
+    <div><h2>Product</h2><a href="/features/">Features</a><a href="/how-it-works/">How it works</a><a href="/changelog/">Changelog</a></div>
+    <div><h2>Use it</h2><a href="/install/">Install</a><a href="/install/#settings">Settings</a><a href="/install/#proxy">Usage proxy</a></div>
+    <div><h2>Project</h2><a href="https://github.com/TalhaKhan-01/model-hub">Source</a><a href="https://github.com/TalhaKhan-01/model-hub/issues">Issues</a><a href="/security/">Security</a></div>
+  </div>
+  <p class="foot-note">Version 1.2.0 · MIT · <a href="/sitemap.xml">Sitemap</a></p>
+</footer>
+<script src="/app.js" defer></script>
+</body>
+</html>

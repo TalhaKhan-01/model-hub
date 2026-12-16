@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:image" content="{{site}}/media/model-hub-tour-poster.jpg">
+<link rel="canonical" href="{{site}}{{path}}">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/familjen-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+<script>/* before first paint: the saved choice, else the system's */
+(()=>{let t;try{t=localStorage.getItem("mh-theme")}catch(e){}document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")})()</script>
+</head>
+<body data-page="{{page}}">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="/" aria-label="Model Hub home"><img src="/favicon.svg" alt="" width="22" height="22"><span>Model Hub</span></a>
+  <nav class="links" aria-label="Site">{{nav}}</nav>
+  <div class="top-end">
+    <button class="theme" type="button" data-theme-toggle aria-label="Switch colour theme"><span class="sun" aria-hidden="true">☀</span><span class="moon" aria-hidden="true">☾</span></button>
+    <a class="btn btn-ink" href="{{repo}}">GitHub</a>
+  </div>
+</header>
+<main id="main">
+{{body}}
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div class="foot-brand"><img src="/favicon.svg" alt="" width="20" height="20"><b>Model Hub</b><p>Every local AI model on your machine, in one page. MIT licensed, standard-library Python, runs on 127.0.0.1.</p></div>
+    <div><h2>Product</h2><a href="/features/">Features</a><a href="/how-it-works/">How it works</a><a href="/changelog/">Changelog</a></div>
+    <div><h2>Use it</h2><a href="/install/">Install</a><a href="/install/#settings">Settings</a><a href="/install/#proxy">Usage proxy</a></div>
+    <div><h2>Project</h2><a href="{{repo}}">Source</a><a href="{{repo}}/issues">Issues</a><a href="/security/">Security</a></div>
+  </div>
+  <p class="foot-note">Version {{version}} · MIT · <a href="/sitemap.xml">Sitemap</a></p>
+</footer>
+<script src="/app.js" defer></script>
+</body>
+</html>

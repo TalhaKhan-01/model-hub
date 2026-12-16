@@ -1,0 +1,79 @@
+<!--
+title: Features · Model Hub
+description: Everything Model Hub does: inventory, live GPU monitor, usage tracking, model controls, GPU guard, auto-manager, configurator with GGUF import, clean-up, light and dark mode, and what is planned next.
+path: /features/
+-->
+<div class="wrap head">
+  <span class="label rise">// features</span>
+  <h1 class="rise">Everything it does, and when it shipped.</h1>
+  <p class="lede rise">Grouped by the three jobs: see, control, configure. Each tile says the release it arrived in; the last group is planned and not built yet.</p>
+</div>
+
+<section class="wrap" id="see" aria-labelledby="seeTitle">
+  <div class="sec-head"><div><span class="label">01 · see</span><h2 id="seeTitle">Know what you have and what it costs.</h2></div></div>
+  <div class="bento">
+    <div class="tile s7 r2"><span class="status">Shipped · 1.0</span><h3>Inventory of every model on disk</h3>
+      <p>Ollama, LM Studio, the Hugging Face cache, Chrome's on-device model and weight files inside your projects (<code>.gguf .safetensors .onnx .pt .pth .ckpt .nemo .tflite</code>, and <code>.bin</code> from 100 MB). For each: what kind of model it is, how big, which project it belongs to and when something last read it.</p>
+      <ul class="rows">
+        <li><b>qwen2.5-coder:7b</b><span>Ollama · LLM</span><em>4.68 GB</em></li>
+        <li><b>faster-whisper-small</b><span>Hugging Face · speech-to-text</span><em>486 MB</em></li>
+        <li><b>kokoro-v1.0.onnx</b><span>my-narrator · text-to-speech</span><em>326 MB</em></li>
+        <li><b>RealESRGAN_x4plus.pth</b><span>upscaler · upscaler</span><em>67 MB</em></li>
+      </ul></div>
+    <div class="tile s5"><span class="status">Shipped · 1.0</span><h3>Live GPU and RAM</h3><p>GPU memory, use, temperature and power (NVIDIA), RAM, the processes on the GPU and which models are loaded, with their unload time. 24-hour charts, kept for 7 days.</p></div>
+    <div class="tile s5"><span class="status">Shipped · 1.0</span><h3>Which app called which model</h3><p>A pass-through proxy in front of Ollama counts every call: model, calling app, tokens in and out, time, tokens per second. Name the app with an <code>X-Caller</code> header, or let Model Hub find the process.</p><a class="more" href="/install/#proxy">Point an app at the proxy</a></div>
+  </div>
+</section>
+
+<section class="wrap" id="control" aria-labelledby="controlTitle">
+  <div class="sec-head"><div><span class="label">02 · control</span><h2 id="controlTitle">Keep the GPU free for real work.</h2></div></div>
+  <div class="bento">
+    <div class="tile s4"><span class="status">Shipped · 1.0</span><h3>Load, unload, pull, delete</h3><p>Keep a model warm for two hours or drop it now. Pull a new one and watch the progress. Load and unload in LM Studio, and start or stop its background service.</p></div>
+    <div class="tile s4"><span class="status">Shipped · 1.0</span><h3>GPU guard</h3><p>When a render or a training run needs the GPU, the guard unloads idle models so it gets the room. Opt-in, from a switch on the Overview.</p><a class="more" href="/how-it-works/#memory">See it happen</a></div>
+    <div class="tile s4 ink"><span class="status">Shipped · 1.1</span><h3>GPU auto-manager</h3><p>Models load when an app calls them. When the next one doesn't fit, the model idle longest goes first. Idle models leave after a time you set, pinned ones stay, a model in the middle of a reply is never cut off. After a heavy job, the guard's models come back once the GPU has been clear for 30 seconds.</p></div>
+    <div class="tile s12"><span class="kicker">Every decision is logged</span>
+      <ul class="log" data-log>
+        <li><b>loaded</b><span>qwen2.5-coder:7b · called by test-runner</span></li>
+        <li><b class="out">unloaded</b><span>llama3.2:3b · to make room, idle longest</span></li>
+        <li><b class="out">unloaded</b><span>phi3:mini · idle 10 min</span></li>
+        <li><b>kept</b><span>nomic-embed-text · pinned</span></li>
+      </ul></div>
+  </div>
+</section>
+
+<section class="wrap" id="configure" aria-labelledby="configureTitle">
+  <div class="sec-head"><div><span class="label">03 · configure</span><h2 id="configureTitle">Make the model yours, sized before you make it.</h2></div></div>
+  <div class="bento">
+    <div class="tile s6 r2"><span class="status">Shipped · 1.1</span><h3>The configurator</h3>
+      <p>Start from a preset (Coding, Chat, Creative, Deterministic, Long documents), then set the context length, sampling, system prompt and stop words. Save it under a new name that any app can call; the base model stays as it is.</p>
+      <pre class="code">FROM qwen2.5-coder:7b
+PARAMETER num_ctx 8192
+PARAMETER temperature 0.2
+SYSTEM """You are a careful senior Python reviewer."""</pre>
+      <p>The Modelfile is shown and can be copied: it works with <code>ollama create</code> without Model Hub too.</p></div>
+    <div class="tile s6"><span class="status">Shipped · 1.1</span><h3>Will it fit? Before you create it.</h3>
+      <span class="gauge"><i style="width:58%"></i><i class="amber" style="width:8%"></i></span>
+      <p>Weights plus the context memory your settings need, against the GPU memory left after other work: <b>fits</b>, <b>tight</b> or <b>spills</b>.</p><a class="more" href="/how-it-works/#estimate">The formula</a></div>
+    <div class="tile s3"><span class="status">Shipped · 1.2</span><h3>Any downloaded GGUF</h3><p>The base list shows every model you have. GGUF files from LM Studio, Hugging Face or a project folder are imported into Ollama on create.</p></div>
+    <div class="tile s3"><span class="status">Shipped · 1.1</span><h3>Try it</h3><p>Ask it something and see the answer, tokens per second and how much ran on the GPU.</p></div>
+  </div>
+</section>
+
+<section class="wrap" id="cleanup" aria-labelledby="cleanupTitle">
+  <div class="sec-head"><div><span class="label">04 · clean up &amp; comfort</span><h2 id="cleanupTitle">Space back, and a page that is easy to live with.</h2></div></div>
+  <div class="bento">
+    <div class="tile s6"><span class="status">Shipped · 1.0</span><h3>Clean-up report</h3><div class="dupe"><span>kokoro-v1.0.onnx</span><span>kokoro-v1.0.onnx</span></div><p>Identical copies (checked by SHA-256), models nobody opened for a while and the biggest ones, with the space each frees. Files go to your system Trash.</p></div>
+    <div class="tile s3"><span class="status">Shipped · 1.2</span><h3>Light and dark</h3><p>Follows your system; one button switches it and remembers.</p></div>
+    <div class="tile s3"><span class="status">Shipped · 1.0</span><h3>A tour the first time</h3><p>Eleven short steps over the real dashboard, and a Tour button for later.</p></div>
+  </div>
+</section>
+
+<section class="wrap" id="roadmap" aria-labelledby="roadmapTitle">
+  <div class="sec-head"><div><span class="label">05 · next</span><h2 id="roadmapTitle">A testing playground for local models.</h2></div><p>Researched and chosen, not built yet. Scoring follows public methods such as Artificial Analysis.</p></div>
+  <div class="bento">
+    <div class="tile s3"><span class="status plan">Planned</span><h3>Compare</h3><p>A blind arena with a leaderboard, A/B runs of two configurations, a prompt library.</p></div>
+    <div class="tile s3"><span class="status plan">Planned</span><h3>Measure</h3><p>Speed benchmark, the best model for your machine, long-context probe, energy per call.</p></div>
+    <div class="tile s3"><span class="status plan">Planned</span><h3>Quality</h3><p>Test suites with checks, capability probes, export to promptfoo.</p></div>
+    <div class="tile s3"><span class="status plan">Planned</span><h3>Safety and more</h3><p>A prompt-injection probe pack, Hugging Face search and pull, alerts, replaying logged calls.</p></div>
+  </div>
+</section>

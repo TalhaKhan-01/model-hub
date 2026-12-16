@@ -84,10 +84,11 @@ Model Hub can delete models and stop processes, so it only listens on loopback, 
 
 ## Website
 
-`site/` is the project page: plain HTML, CSS and JavaScript, every asset local (fonts and Lenis vendored with their licences). Deploy it as a static site with `site` as the root folder. Set the repository URL in `site/config.js` first.
+`site/` is the project page, served as plain static files (no build step on the host; set the host's root folder to `site`). Six pages: Home, Features, How it works, Install, Security, Changelog, plus `sitemap.xml`.
 
-- The hero plays a narrated tour of the real app (`site/media/`). To re-record it: `python3 -I video/demo_seed.py <demo-home>` (a made-up model folder and usage), start the server with `HOME=<demo-home> MH_DATA=<demo-home>/data MH_EXTRA_ROOTS=<demo-home>/projects`, voice `video/script.json` with any TTS into `video/build/` (one WAV per scene plus `durations.json`), then `cd video && npm install && node record.mjs --url http://127.0.0.1:8765 && node mix.mjs`. The capture is deterministic (a virtual clock, one screenshot per 1/60 s), so it never judders.
-- With "reduce motion" switched on in the OS, every section shows complete and still.
+- **Edit the pages in `sitegen/`**, not in `site/`: `sitegen/pages/*.html` hold each page's content, `sitegen/layout.html` the shared header and footer. Then run `python3 -I sitegen/build.py`. It writes `site/<page>/index.html` and `site/sitemap.xml`, and fails if an internal link or `#anchor` is broken. The repository URL and the site address are at the top of `build.py`.
+- **Look:** a bento grid in the app's palette (paper, ink, jade, amber; light and dark, following the system, with a toggle), Familjen Grotesk and JetBrains Mono (both OFL, in `site/fonts/`). The one wow moment: on Home, the tile for each feature lights up while the narrated tour shows it (the captions file's cue ids are mapped to `data-cue` on the tiles). The small looping demos run only while visible, and not at all with "reduce motion".
+- **The hero tour** (`site/media/`). To re-record it: `python3 -I video/demo_seed.py <demo-home>` (a made-up model folder and usage), start the server with `HOME=<demo-home> MH_DATA=<demo-home>/data MH_EXTRA_ROOTS=<demo-home>/projects`, voice `video/script.json` with any TTS into `video/build/` (one WAV per scene plus `durations.json`), then `cd video && npm install && node record.mjs --url http://127.0.0.1:8765 && node mix.mjs`. The capture is deterministic (a virtual clock, one screenshot per 1/60 s), so it never judders.
 
 ## Development
 

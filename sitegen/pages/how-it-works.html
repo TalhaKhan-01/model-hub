@@ -1,0 +1,80 @@
+<!--
+title: How it works · Model Hub
+description: How Model Hub works: one Python process, the memory map of a 4 GB GPU, the usage proxy in front of Ollama, how the auto-manager decides, and the formula behind the configurator's memory estimate.
+path: /how-it-works/
+-->
+<div class="wrap head">
+  <span class="label rise">// how it works</span>
+  <h1 class="rise">One process, four gigabytes, no guessing.</h1>
+  <p class="lede rise">What Model Hub reads, where it sits between your apps and Ollama, and how it decides what stays in GPU memory.</p>
+</div>
+
+<section class="wrap" id="memory" aria-labelledby="memTitle">
+  <div class="memory">
+    <div class="memory-sticky">
+      <span class="label">// memory map</span>
+      <h2 id="memTitle" style="font-size:var(--s3)">Four gigabytes, and everyone wants them.</h2>
+      <div style="margin-top:26px" aria-hidden="true">
+        <div class="vram-scale"><span>0</span><span>1 GB</span><span>2 GB</span><span>3 GB</span><span>4 GB</span></div>
+        <div class="vram-track">
+          <div class="blk sys" style="--x:0;--w:.03"></div>
+          <div class="blk llm" data-blk="llm"><span>qwen2.5-coder:7b</span></div>
+          <div class="blk job" data-blk="job"><span>Blender render</span></div>
+          <div class="free" data-free><span data-free-label>3.9 GB free</span></div>
+        </div>
+      </div>
+      <p class="mem-caption" data-mem-caption aria-live="polite">Your GPU, idle.</p>
+      <div class="mem-ctrl">
+        <button class="btn btn-quiet" type="button" data-mem-prev>Previous step</button>
+        <span class="mem-count" data-mem-count>1 of 6</span>
+        <button class="btn btn-quiet" type="button" data-mem-next>Next step</button>
+      </div>
+    </div>
+    <ol class="mem-steps">
+      <li data-step="0">Your GPU, idle.</li>
+      <li data-step="1">A coding model loads for one question and stays for five minutes. 2.6 of 4 GB, gone.</li>
+      <li data-step="2">You start a render. It needs 1.8 GB and finds 1.3. It slows to a crawl, or crashes.</li>
+      <li data-step="3">With the GPU guard on, Model Hub sees the squeeze and unloads the model.</li>
+      <li data-step="4">The render gets the room it needs.</li>
+      <li data-step="5">The render ends. With the auto-manager on, the model comes back by itself once the GPU has stayed clear for 30 seconds.</li>
+    </ol>
+  </div>
+</section>
+
+<section class="wrap" aria-label="The parts">
+  <div class="doc">
+    <nav class="toc" aria-label="On this page"><a href="#process">One process</a><a href="#proxy-path">The proxy</a><a href="#auto">Auto-manager</a><a href="#estimate">Memory estimate</a><a href="#inventory">Inventory</a></nav>
+    <div class="prose">
+      <h2 id="process">One Python process</h2>
+      <p>The dashboard, the API, a sampler and the usage proxy all run in one standard-library Python process. The sampler reads <code>nvidia-smi</code> and <code>/proc</code> every 5 seconds and stores a sample every 30 seconds in SQLite, kept for 7 days. Nothing is installed from PyPI or npm, and nothing leaves the machine.</p>
+
+      <h2 id="proxy-path">The usage proxy</h2>
+      <p>Apps that talk to Ollama change one thing: the port. The proxy streams every response straight through and reads the token counts from the last chunk.</p>
+      <div class="flow" aria-label="Your app calls the proxy on port 8766, which forwards to Ollama on 11434">
+        <div class="node"><b>Your app</b><span>X-Caller: my-app</span></div><span class="beam" aria-hidden="true"></span>
+        <div class="node hub"><b>Model Hub proxy</b><span>127.0.0.1:8766 · counts the call</span></div><span class="beam" aria-hidden="true"></span>
+        <div class="node"><b>Ollama</b><span>127.0.0.1:11434</span></div>
+      </div>
+      <p>The dashboard (8765) and the proxy (8766) are two ports of the same process. They are kept apart because Ollama clients send their requests to the root of an address (<code>/api/generate</code>, <code>/api/chat</code>), and the dashboard has its own <code>/api/…</code> endpoints with stricter rules for actions that delete or stop things.</p>
+
+      <h2 id="auto">How the auto-manager decides</h2>
+      <ol>
+        <li><b>An app calls a model through the proxy.</b> If it is not loaded and won't fit, Model Hub unloads the least recently used idle model first, never a pinned one and never one in the middle of a reply.</li>
+        <li><b>Idle models leave on a timer</b> you set (10 minutes by default), keeping a reserve of free GPU memory.</li>
+        <li><b>The GPU guard is part of it.</b> When a non-model job (a render, a training run) needs the GPU, idle models are unloaded; once the GPU has stayed clear for 30 seconds, they come back.</li>
+        <li><b>Every decision is written to a log</b> you can read on the Overview.</li>
+      </ol>
+
+      <h2 id="estimate">The memory estimate</h2>
+      <p>Before you create a variant, the configurator adds up what it will need:</p>
+      <pre class="code">total  = (weights + context memory) × 1.10
+context memory = 2 × layers × KV heads × head size × context length × bytes per value
+budget = GPU memory − memory used by non-model GPU work</pre>
+      <p>Layers, heads and head size come from the model's own metadata: Ollama's <code>/api/show</code>, or the header of a GGUF file. Bytes per value follow your KV cache type (f16 = 2, q8_0 = 1, q4_0 = 0.5). A total under 90 % of the budget <b>fits</b>, under 100 % is <b>tight</b>, above it <b>spills</b> into RAM and runs several times slower.</p>
+      <p class="note">Example: qwen2.5-coder:7b at 8,192 tokens needs 4.68 GB of weights + 0.44 GB of context memory. On a 4 GB laptop GPU that spills; at q8_0 or a shorter context it still spills, so a smaller model is the honest answer.</p>
+
+      <h2 id="inventory">Where the inventory looks</h2>
+      <p>It asks Ollama for its models, reads the Hugging Face cache and walks the scan folders for weight files: <code>~/.cache</code>, <code>~/.local/share</code>, LM Studio's model folders, Chrome's on-device model, and any folder you add. Identical files are found by SHA-256. A rescan runs from the Models tab.</p>
+    </div>
+  </div>
+</section>
